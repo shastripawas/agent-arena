@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Foundation agent architecture</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  /* Layout idea: one wide figure first, then reference tables in a single readable column. */
+  :root {
+    --bg: #f3f6f5;
+    --surface: #ffffff;
+    --ink: #16211f;
+    --muted: #56655f;
+    --line: #cdd7d3;
+    --accent: #0a6b6b;
+    --accent-soft: #cfe9e5;
+    --inuse: #ebe5d2;
+    --font-display: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
+    --font-body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+    --font-mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #101716;
+      --surface: #172120;
+      --ink: #e3ece9;
+      --muted: #98aaa5;
+      --line: #2e3d3a;
+      --accent: #5fcdc3;
+      --accent-soft: #15423f;
+      --inuse: #3b3829;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #101716;
+    --surface: #172120;
+    --ink: #e3ece9;
+    --muted: #98aaa5;
+    --line: #2e3d3a;
+    --accent: #5fcdc3;
+    --accent-soft: #15423f;
+    --inuse: #3b3829;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-body);
+    font-size: 16px;
+    line-height: 1.55;
+  }
+  main {
+    max-width: 1180px;
+    margin: 0 auto;
+    padding: 40px 20px 64px;
+    display: flex;
+    flex-direction: column;
+    gap: 40px;
+  }
+  header { display: flex; flex-direction: column; gap: 10px; }
+  .stamp {
+    font-family: var(--font-mono);
+    font-size: 13px;
+    color: var(--muted);
+  }
+  h1 {
+    font-family: var(--font-display);
+    font-weight: 700;
+    font-size: clamp(30px, 5vw, 46px);
+    line-height: 1.08;
+    margin: 0;
+    text-wrap: balance;
+  }
+  .lede { font-size: 19px; max-width: 65ch; margin: 0; color: var(--ink); }
+  h2 {
+    font-family: var(--font-display);
+    font-weight: 600;
+    font-size: 24px;
+    line-height: 1.2;
+    margin: 0 0 6px;
+    text-wrap: balance;
+  }
+  section { display: flex; flex-direction: column; gap: 12px; }
+  section > p, section > ul, section > ol { max-width: 68ch; margin: 0; }
+  section > ul, section > ol { padding-left: 22px; }
+  li + li { margin-top: 6px; }
+  a { color: var(--accent); }
+  a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  code { font-family: var(--font-mono); font-size: 0.92em; }
+
+  figure {
+    margin: 0;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 16px;
+  }
+  .scroll { overflow-x: auto; }
+  figure svg { display: block; width: 100%; min-width: 860px; height: auto; color: var(--ink); font-family: var(--font-body); }
+  figcaption { color: var(--muted); font-size: 14px; margin-top: 12px; max-width: 80ch; }
+
+  .box { stroke: var(--ink); stroke-width: 1.2; }
+  .focus { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 2; }
+  .inuse { fill: var(--inuse); }
+  .later { fill: none; stroke-dasharray: 5 4; }
+  .frame { fill: none; stroke: var(--muted); stroke-width: 1.2; }
+  .flow { fill: none; stroke: currentColor; stroke-width: 1.5; }
+  .learn { fill: none; stroke: var(--accent); stroke-width: 2; }
+  .t { font-size: 13.5px; font-weight: 600; fill: currentColor; }
+  .d { font-size: 11.5px; fill: currentColor; }
+  .lbl { font-size: 11.5px; fill: var(--muted); font-family: var(--font-mono); }
+  .lbl-accent { font-size: 11.5px; fill: var(--accent); font-family: var(--font-mono); }
+
+  .legend { display: flex; flex-wrap: wrap; gap: 10px 22px; margin-top: 14px; font-size: 14px; }
+  .legend span { display: inline-flex; align-items: center; gap: 8px; }
+  .sw { width: 26px; height: 16px; border-radius: 4px; border: 1.2px solid var(--ink); display: inline-block; }
+  .sw.focus { background: var(--accent-soft); border: 2px solid var(--accent); }
+  .sw.inuse { background: var(--inuse); }
+  .sw.later { background: transparent; border-style: dashed; }
+
+  .tablewrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+  table { border-collapse: collapse; width: 100%; min-width: 640px; font-size: 15px; }
+  th, td { text-align: left; vertical-align: top; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+  tr:last-child td { border-bottom: 0; }
+  th { font-weight: 600; font-size: 13px; color: var(--muted); font-family: var(--font-mono); }
+  td:first-child { font-weight: 600; white-space: nowrap; }
+  .num { font-variant-numeric: tabular-nums; }
+  .pill { font-family: var(--font-mono); font-size: 12px; padding: 2px 8px; border-radius: 999px; border: 1.2px solid var(--ink); white-space: nowrap; }
+  .pill.focus { background: var(--accent-soft); border-color: var(--accent); }
+  .pill.inuse { background: var(--inuse); }
+  .pill.later { border-style: dashed; }
+  .note { color: var(--muted); font-size: 14px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="stamp">Project reference · v0 · decisions approved 16 Nov 2026</div>
+    <h1>Foundation agent architecture</h1>
+    <p class="lede">A Qwen3.5-2B agent acts in TextWorld through language and improves its reasoning with multi-turn GRPO, all sized to fit one free 16&nbsp;GB T4.</p>
+  </header>
+
+  <section aria-labelledby="h-arch">
+    <h2 id="h-arch">Architecture</h2>
+    <figure>
+      <div class="scroll">
+      <svg viewBox="0 0 1180 610" role="img" aria-label="The agent loop: TextWorld sends an observation and score to perception, which feeds the reasoning step inside cognition; reasoning issues a text command through action back to TextWorld. Episodes and rewards go to a multi-turn GRPO learner that updates a LoRA on the core parameters.">
+        <defs>
+          <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+            <path d="M0 0 L10 5 L0 10 z" fill="currentColor"/>
+          </marker>
+          <marker id="ah2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0 0 L10 5 L0 10 z" style="fill: var(--accent)"/>
+          </marker>
+        </defs>
+
+        <!-- Learner -->
+        <rect class="box focus" x="798" y="30" width="220" height="70" rx="8"/>
+        <text class="t" x="908" y="60" text-anchor="middle">Learner</text>
+        <text class="d" x="908" y="80" text-anchor="middle">Multi-turn GRPO, turn-level rewards</text>
+
+        <!-- Cognition frame -->
+        <rect class="frame" x="420" y="170" width="594" height="348" rx="12"/>
+        <text class="lbl" x="436" y="192">Cognition: mental states M</text>
+
+        <!-- Row 1 -->
+        <rect class="box inuse" x="438" y="206" width="176" height="96" rx="8"/>
+        <text class="t" x="526" y="230" text-anchor="middle">Memory</text>
+        <text class="d" x="526" y="250" text-anchor="middle">Now: episode history</text>
+        <text class="d" x="526" y="265" text-anchor="middle">in the prompt</text>
+        <text class="d" x="526" y="282" text-anchor="middle">Later: cross-episode recall</text>
+
+        <rect class="box later" x="629" y="206" width="176" height="96" rx="8"/>
+        <text class="t" x="717" y="230" text-anchor="middle">World model</text>
+        <text class="d" x="717" y="252" text-anchor="middle">Later: predict the next</text>
+        <text class="d" x="717" y="267" text-anchor="middle">observation to plan ahead</text>
+
+        <rect class="box focus" x="820" y="206" width="176" height="96" rx="8"/>
+        <text class="t" x="908" y="230" text-anchor="middle">Core parameters θ</text>
+        <text class="d" x="908" y="252" text-anchor="middle">Qwen3.5-2B, frozen,</text>
+        <text class="d" x="908" y="267" text-anchor="middle">plus a trainable LoRA</text>
+
+        <!-- Row 2 -->
+        <rect class="box inuse" x="438" y="316" width="176" height="96" rx="8"/>
+        <text class="t" x="526" y="340" text-anchor="middle">Reward</text>
+        <text class="d" x="526" y="362" text-anchor="middle">Game score plus</text>
+        <text class="d" x="526" y="377" text-anchor="middle">turn-level shaping</text>
+
+        <rect class="box inuse" x="629" y="316" width="176" height="96" rx="8"/>
+        <text class="t" x="717" y="340" text-anchor="middle">Goals</text>
+        <text class="d" x="717" y="362" text-anchor="middle">Quest objective,</text>
+        <text class="d" x="717" y="377" text-anchor="middle">given in the prompt</text>
+
+        <rect class="box later" x="820" y="316" width="176" height="96" rx="8"/>
+        <text class="t" x="908" y="340" text-anchor="middle">Emotion</text>
+        <text class="d" x="908" y="362" text-anchor="middle">Optional, undecided</text>
+
+        <!-- Reasoning -->
+        <rect class="box focus" x="438" y="430" width="558" height="70" rx="8"/>
+        <text class="t" x="717" y="460" text-anchor="middle">Reasoning</text>
+        <text class="d" x="717" y="480" text-anchor="middle">Think in language, then issue one text command</text>
+
+        <!-- Environment, perception, action -->
+        <rect class="box inuse" x="20" y="420" width="170" height="90" rx="8"/>
+        <text class="t" x="105" y="448" text-anchor="middle">TextWorld</text>
+        <text class="d" x="105" y="468" text-anchor="middle">Procedural text games,</text>
+        <text class="d" x="105" y="483" text-anchor="middle">tunable difficulty</text>
+
+        <rect class="box inuse" x="270" y="430" width="120" height="70" rx="8"/>
+        <text class="t" x="330" y="460" text-anchor="middle">Perception</text>
+        <text class="d" x="330" y="480" text-anchor="middle">Text to prompt</text>
+
+        <rect class="box inuse" x="1050" y="430" width="110" height="70" rx="8"/>
+        <text class="t" x="1105" y="460" text-anchor="middle">Action</text>
+        <text class="d" x="1105" y="480" text-anchor="middle">Parse and send</text>
+
+        <!-- Acting loop -->
+        <line class="flow" x1="190" y1="465" x2="268" y2="465" marker-end="url(#ah)"/>
+        <text class="lbl" x="229" y="452" text-anchor="middle">observation</text>
+        <text class="lbl" x="229" y="484" text-anchor="middle">+ score</text>
+        <line class="flow" x1="390" y1="465" x2="436" y2="465" marker-end="url(#ah)"/>
+        <line class="flow" x1="996" y1="465" x2="1048" y2="465" marker-end="url(#ah)"/>
+        <polyline class="flow" points="1105,500 1105,570 105,570 105,512" marker-end="url(#ah)"/>
+        <text class="lbl" x="605" y="590" text-anchor="middle">text command</text>
+
+        <!-- Learning loop -->
+        <polyline class="learn" points="105,420 105,65 796,65" marker-end="url(#ah2)"/>
+        <text class="lbl-accent" x="450" y="55" text-anchor="middle">episodes + rewards (grouped rollouts)</text>
+        <line class="learn" x1="908" y1="100" x2="908" y2="204" marker-end="url(#ah2)"/>
+        <text class="lbl-accent" x="918" y="140">LoRA update</text>
+      </svg>
+      </div>
+      <div class="legend" aria-label="Legend">
+        <span><i class="sw focus"></i>Phase 1 focus: trained now</span>
+        <span><i class="sw inuse"></i>In use, not trained</span>
+        <span><i class="sw later"></i>Later phases</span>
+      </div>
+      <figcaption>Two loops share one model. The black loop is acting: observe, reason, command. The teal loop is learning: groups of whole episodes are scored and the result updates only the LoRA.</figcaption>
+    </figure>
+  </section>
+
+  <section aria-labelledby="h-dec">
+    <h2 id="h-dec">Approved decisions</h2>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>Decision</th><th>Choice</th><th>Why</th></tr></thead>
+        <tbody>
+          <tr><td>Compute</td><td>Kaggle for training (two T4s, about 30 GPU-hours a week, 12-hour sessions). Colab free tier for debugging.</td><td>Free and the quota is fixed and visible. Every design choice below assumes one 16&nbsp;GB T4 per process.</td></tr>
+          <tr><td>Base model</td><td>Qwen3.5-2B (Apache 2.0, March 2026)</td><td>About 5&nbsp;GB of VRAM with a LoRA, which leaves room on a T4 to generate rollouts. Built-in thinking mode.</td></tr>
+          <tr><td>Environment</td><td>TextWorld</td><td>Games are generated procedurally, so there is no data to collect. Rewards are exact. Episodes are multi-step, so memory and a world model have real work to do later.</td></tr>
+          <tr><td>Algorithm</td><td>Multi-turn GRPO with turn-level rewards</td><td>No critic network, so it fits a T4. See <a href="https://arxiv.org/abs/2505.11821">arXiv 2505.11821</a>, with the practical recipe in <a href="https://arxiv.org/abs/2510.01132">arXiv 2510.01132</a>.</td></tr>
+          <tr><td>Framework</td><td>M = {θ, memory, world model, emotion, goals, reward}</td><td>The mental-state decomposition from the Foundation Agents survey, <a href="https://arxiv.org/abs/2504.01990">arXiv 2504.01990</a>.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-ms">
+    <h2 id="h-ms">Mental states</h2>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>State</th><th>Status</th><th>Phase 1 form</th><th>Later form</th></tr></thead>
+        <tbody>
+          <tr><td>Core parameters θ</td><td><span class="pill focus">focus</span></td><td>Frozen Qwen3.5-2B with a LoRA trained by GRPO</td><td>Same adapter, retrained as other states come online</td></tr>
+          <tr><td>Reasoning</td><td><span class="pill focus">focus</span></td><td>Thinking tokens followed by one text command per turn</td><td>Planning that consults memory and the world model</td></tr>
+          <tr><td>Reward</td><td><span class="pill inuse">in use</span></td><td>TextWorld score plus turn-level shaping, fixed by hand</td><td>A learned reward model</td></tr>
+          <tr><td>Goals</td><td><span class="pill inuse">in use</span></td><td>The quest objective, written into the prompt</td><td>Sub-goals the agent sets for itself</td></tr>
+          <tr><td>Memory</td><td><span class="pill inuse">in use</span></td><td>The current episode's history in the context window</td><td>A store recalled across episodes</td></tr>
+          <tr><td>World model</td><td><span class="pill later">later</span></td><td>Implicit in the base model only</td><td>A next-observation predictor used to plan ahead</td></tr>
+          <tr><td>Emotion</td><td><span class="pill later">later</span></td><td>Absent</td><td>Optional and undecided</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-road">
+    <h2 id="h-road">Roadmap</h2>
+    <p class="note">Phases 0 and 1 follow from the approved decisions. Phases 2 to 4 are a proposal and have not been discussed yet.</p>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>Phase</th><th>Work</th><th>Trains</th></tr></thead>
+        <tbody>
+          <tr><td class="num">0</td><td>Baseline: score the untrained model on easy TextWorld games. Optional SFT warm-start on game walkthroughs.</td><td>Nothing, or θ</td></tr>
+          <tr><td class="num">1</td><td>Multi-turn GRPO over a difficulty curriculum (rooms, objects, quest length).</td><td>θ (LoRA)</td></tr>
+          <tr><td class="num">2</td><td>Episodic memory across games.</td><td>Memory</td></tr>
+          <tr><td class="num">3</td><td>Next-observation predictor, used for planning.</td><td>World model</td></tr>
+          <tr><td class="num">4</td><td>Learned reward, self-set goals, then a harder environment.</td><td>Reward, goals</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-open">
+    <h2 id="h-open">Proposed, not yet approved</h2>
+    <ul>
+      <li><strong>Fallback model:</strong> Qwen3-4B, which has a proven GRPO notebook on a free T4, if RL tooling for Qwen3.5 gives trouble.</li>
+      <li><strong>Tooling:</strong> Unsloth with Hugging Face TRL for LoRA and GRPO.</li>
+      <li><strong>Emotion:</strong> left out until there is a concrete use for it.</li>
+    </ul>
+  </section>
+
+  <section aria-labelledby="h-comp">
+    <h2 id="h-comp">Other free compute considered</h2>
+    <ul>
+      <li><strong>Colab Pro for students:</strong> the free year was for US colleges, and one recent source reports it closed to new signups.</li>
+      <li><strong>SageMaker Studio Lab:</strong> 4 GPU-hours a day, in sessions of up to 4 hours.</li>
+      <li><strong>Lightning AI:</strong> sources disagree, between about 22 T4-hours a month and a one-time grant of up to 80 hours for verified students.</li>
+      <li><strong>Modal:</strong> $30 of credit a month on the starter plan.</li>
+      <li><strong>Azure for Students:</strong> $100 of credit through the GitHub Student Developer Pack.</li>
+      <li><strong>University HPC:</strong> not checked. Worth asking your department.</li>
+    </ul>
+  </section>
+
+  <section aria-labelledby="h-src">
+    <h2 id="h-src">Sources</h2>
+    <p class="note">The two algorithm papers could not be opened directly during research, so their details here come from search excerpts. Read both before writing the phase 1 training spec.</p>
+    <ul>
+      <li><a href="https://arxiv.org/abs/2504.01990">Advances and Challenges in Foundation Agents</a> (Liu et al., 2025)</li>
+      <li><a href="https://arxiv.org/abs/2505.11821">Reinforcing Multi-Turn Reasoning in LLM Agents</a> (2025)</li>
+      <li><a href="https://arxiv.org/abs/2510.01132">A Practitioner's Guide to Multi-turn Agentic Reinforcement Learning</a> (2025)</li>
+      <li><a href="https://unsloth.ai/docs/models/qwen3.5.md">Unsloth: Qwen3.5 guide</a></li>
+      <li><a href="https://www.spheron.network/blog/google-colab-alternatives-8-gpu-clouds-compared-2026/">Spheron: Colab alternatives compared</a></li>
+      <li><a href="https://gpuperhour.com/blog/free-cloud-gpus-and-credits">gpuperhour: free cloud GPUs in 2026</a></li>
+    </ul>
+  </section>
+</main>
+</body>
+</html>

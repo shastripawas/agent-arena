@@ -1,0 +1,595 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Arena demo prototype</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  /* Layout idea: top bar with five views; each view is a working surface, the Play view is a turn timeline with a status rail. */
+  :root {
+    --bg: #f3f6f5; --surface: #ffffff; --ink: #16211f; --muted: #56655f; --line: #cdd7d3;
+    --accent: #0a6b6b; --accent-soft: #cfe9e5; --sand: #ebe5d2;
+    --good: #1f7a4d; --bad: #a23b2c;
+    --font-display: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
+    --font-body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+    --font-mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #101716; --surface: #172120; --ink: #e3ece9; --muted: #98aaa5; --line: #2e3d3a;
+      --accent: #5fcdc3; --accent-soft: #15423f; --sand: #3b3829; --good: #6fd19c; --bad: #f0907f;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #101716; --surface: #172120; --ink: #e3ece9; --muted: #98aaa5; --line: #2e3d3a;
+    --accent: #5fcdc3; --accent-soft: #15423f; --sand: #3b3829; --good: #6fd19c; --bad: #f0907f;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; }
+  body { background: var(--bg); color: var(--ink); font-family: var(--font-body); font-size: 16px; line-height: 1.5; }
+  button, select, input { font: inherit; color: inherit; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  .proto { background: var(--sand); font-size: 13px; padding: 6px 20px; text-align: center; }
+  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; padding: 12px 20px; border-bottom: 1px solid var(--line); background: var(--surface); position: sticky; top: 0; z-index: 5; }
+  .brand { font-family: var(--font-display); font-weight: 700; font-size: 20px; }
+  nav { display: flex; flex-wrap: wrap; gap: 4px; }
+  nav a { padding: 6px 12px; border-radius: 8px; text-decoration: none; color: var(--muted); font-weight: 500; }
+  nav a[aria-current="page"] { background: var(--accent-soft); color: var(--ink); }
+  .mode { margin-left: auto; font-family: var(--font-mono); font-size: 12px; display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--good); display: inline-block; }
+
+  main { max-width: 1200px; margin: 0 auto; padding: 28px 20px 64px; }
+  h1 { font-family: var(--font-display); font-weight: 700; font-size: clamp(28px, 4.4vw, 40px); line-height: 1.1; margin: 0 0 10px; text-wrap: balance; }
+  h2 { font-family: var(--font-display); font-weight: 600; font-size: 22px; margin: 0 0 12px; }
+  h3 { font-size: 15px; font-weight: 600; margin: 0 0 6px; }
+  p { margin: 0 0 12px; max-width: 66ch; }
+  .muted { color: var(--muted); }
+  .small { font-size: 13px; }
+  .mono { font-family: var(--font-mono); }
+  .stack { display: flex; flex-direction: column; gap: 28px; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 18px; }
+  .row { display: flex; flex-wrap: wrap; gap: 16px; }
+  .row > * { flex: 1 1 220px; }
+  .btn { border: 1px solid var(--ink); background: var(--surface); border-radius: 8px; padding: 8px 14px; font-weight: 500; cursor: pointer; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--surface); }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  a.btn { text-decoration: none; display: inline-block; }
+
+  /* tiles */
+  .tile .label { font-size: 13px; color: var(--muted); }
+  .tile .vals { display: flex; align-items: baseline; gap: 10px; font-variant-numeric: tabular-nums; margin-top: 4px; }
+  .tile .before { font-size: 20px; color: var(--muted); }
+  .tile .after { font-family: var(--font-display); font-size: 34px; font-weight: 700; }
+  .tile .arrow { color: var(--muted); }
+  .tile .delta { font-family: var(--font-mono); font-size: 12px; color: var(--good); }
+  .steps { counter-reset: s; }
+  .steps .card { position: relative; padding-top: 40px; }
+  .steps .card::before { counter-increment: s; content: counter(s); position: absolute; top: 14px; left: 18px; font-family: var(--font-mono); font-size: 13px; color: var(--accent); border: 1px solid var(--accent); border-radius: 999px; width: 22px; height: 22px; display: grid; place-items: center; }
+
+  /* play */
+  .play { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 20px; align-items: start; }
+  @media (max-width: 900px) { .play { grid-template-columns: 1fr; } }
+  .controls { display: flex; flex-wrap: wrap; gap: 12px 16px; align-items: end; }
+  .field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
+  .field select, .field input[type="text"], .field input[type="number"] { border: 1px solid var(--line); background: var(--surface); border-radius: 8px; padding: 7px 10px; min-width: 120px; color: var(--ink); }
+  .check { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; }
+  .goal { border-left: 4px solid var(--accent); background: var(--accent-soft); padding: 10px 14px; border-radius: 0 10px 10px 0; }
+  .timeline { display: flex; flex-direction: column; gap: 12px; }
+  .turn { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  .turn header { display: flex; justify-content: space-between; align-items: center; padding: 8px 14px; border-bottom: 1px solid var(--line); font-family: var(--font-mono); font-size: 12px; color: var(--muted); }
+  .turn .body { padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
+  .lbl { font-family: var(--font-mono); font-size: 11px; color: var(--muted); letter-spacing: 0.04em; }
+  .obs { font-family: var(--font-mono); font-size: 14px; white-space: pre-wrap; }
+  .think { border-left: 3px solid var(--line); padding-left: 12px; font-style: italic; color: var(--muted); min-height: 1.5em; white-space: pre-wrap; }
+  .cmd { font-family: var(--font-mono); font-weight: 500; background: var(--accent-soft); border: 1px solid var(--accent); border-radius: 8px; padding: 6px 10px; align-self: flex-start; }
+  .cmd.bad { background: transparent; border: 1px dashed var(--bad); color: var(--bad); }
+  .chip { font-family: var(--font-mono); font-size: 12px; border-radius: 999px; padding: 2px 8px; border: 1px solid var(--line); }
+  .chip.pos { border-color: var(--good); color: var(--good); }
+  .chip.neg { border-color: var(--bad); color: var(--bad); }
+  .end { text-align: center; font-weight: 600; padding: 12px; border-radius: 12px; border: 2px solid var(--good); color: var(--good); }
+  .end.lost { border-color: var(--bad); color: var(--bad); }
+  .rail { position: sticky; top: 76px; display: flex; flex-direction: column; gap: 14px; }
+  .meter { height: 10px; background: var(--sand); border-radius: 999px; overflow: hidden; }
+  .meter > i { display: block; height: 100%; background: var(--accent); width: 0; transition: width 0.3s; }
+  @media (prefers-reduced-motion: reduce) { .meter > i { transition: none; } }
+  .kv { display: flex; justify-content: space-between; font-variant-numeric: tabular-nums; }
+  .cmds { display: flex; flex-wrap: wrap; gap: 6px; }
+  .cmds span { font-family: var(--font-mono); font-size: 12px; border: 1px solid var(--line); border-radius: 6px; padding: 2px 6px; }
+  .takeover { display: flex; gap: 8px; }
+  .takeover input { flex: 1; border: 1px solid var(--line); background: var(--surface); border-radius: 8px; padding: 7px 10px; font-family: var(--font-mono); font-size: 14px; }
+
+  /* compare */
+  .cmp { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  @media (max-width: 900px) { .cmp { grid-template-columns: 1fr; } }
+  .cmp h3 { display: flex; justify-content: space-between; align-items: center; }
+
+  /* charts, tables */
+  svg.chart { width: 100%; height: auto; display: block; color: var(--ink); font-family: var(--font-body); }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; margin-top: 8px; }
+  .legend i { width: 12px; height: 12px; border-radius: 3px; display: inline-block; margin-right: 6px; vertical-align: -1px; border: 1px solid var(--ink); }
+  .tw { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; min-width: 560px; font-size: 14px; }
+  th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--line); }
+  th { font-family: var(--font-mono); font-size: 12px; font-weight: 500; color: var(--muted); }
+  tbody tr { cursor: pointer; }
+  tbody tr:hover { background: var(--accent-soft); }
+  td.num { font-variant-numeric: tabular-nums; text-align: right; }
+</style>
+</head>
+<body>
+<div class="proto">Design prototype. Every game, reasoning text and number here is <strong>sample data</strong>, not a project result.</div>
+<div class="bar">
+  <div class="brand">Agent Arena</div>
+  <nav aria-label="Views">
+    <a href="#overview">Overview</a>
+    <a href="#results">Results</a>
+    <a href="#play">Play</a>
+    <a href="#compare">Compare</a>
+    <a href="#replay">Replay</a>
+  </nav>
+  <span class="mode" title="Live: a model is loaded and can play new games. Replay only: recorded games can be browsed."><i class="dot"></i>Live mode · sample</span>
+</div>
+
+<main>
+  <!-- OVERVIEW -->
+  <section id="v-overview" class="stack">
+    <div>
+      <h1>A small language model that learned to play by being scored, not shown.</h1>
+      <p>This project takes a 2-billion-parameter open model, lets it play text adventure games, and uses each game's score to improve how it reasons. No labelled answers were used in that stage.</p>
+      <div class="row" style="flex: none; gap: 10px;">
+        <a class="btn primary" href="#play" style="flex: none;">Watch it play</a>
+        <a class="btn" href="#compare" style="flex: none;">Compare before and after</a>
+      </div>
+    </div>
+    <div>
+      <h2>Before and after training</h2>
+      <div class="row" id="tiles"></div>
+      <p class="small muted" style="margin-top: 10px;">Level 1 test games the model never trained on. Sample numbers.</p>
+    </div>
+    <div>
+      <h2>How it works</h2>
+      <div class="row steps">
+        <div class="card"><h3>The agent plays</h3><p class="small">It reads the game's text, thinks in words, and types one command per turn.</p></div>
+        <div class="card"><h3>The game scores it</h3><p class="small">Each step towards the goal earns reward. Every turn is recorded.</p></div>
+        <div class="card"><h3>Good attempts are reinforced</h3><p class="small">The same game is played several times. Attempts that beat the group average become more likely next time.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- RESULTS -->
+  <section id="v-results" class="stack" hidden>
+    <div>
+      <h1>Results</h1>
+      <p class="muted">All figures on held-out test games. Bars show the mean; the thin line is the 95% interval.</p>
+    </div>
+    <div class="row" id="tiles2"></div>
+    <div class="row">
+      <div class="card" style="flex: 2 1 420px;">
+        <h3>Win rate by difficulty level</h3>
+        <svg class="chart" id="bars" viewBox="0 0 560 260" role="img" aria-label="Win rate by level for random, untrained and trained agents"></svg>
+        <div class="legend"><span><i style="background: transparent;"></i>Random</span><span><i style="background: var(--sand);"></i>Untrained</span><span><i style="background: var(--accent);"></i>Trained</span></div>
+      </div>
+      <div class="card" style="flex: 1 1 300px;">
+        <h3>Average return during training</h3>
+        <svg class="chart" id="curve" viewBox="0 0 360 260" role="img" aria-label="Average return rising over training steps"></svg>
+        <p class="small muted" style="margin: 8px 0 0;">Run <span class="mono">grpo_C</span> · 400 steps</p>
+      </div>
+    </div>
+    <div class="card">
+      <h3>How these were measured</h3>
+      <p class="small" style="margin: 0;">100 test games per level, seeds never used in training. Untrained = base model with a fresh adapter. Trained = best checkpoint by validation win rate. Source file shown for every number in the real build.</p>
+    </div>
+  </section>
+
+  <!-- PLAY -->
+  <section id="v-play" class="stack" hidden>
+    <div>
+      <h1>Play</h1>
+      <div class="card controls">
+        <label class="field">Agent<select id="p-model"><option value="trained">Trained (grpo_C, step 400)</option><option value="base">Untrained base model</option></select></label>
+        <label class="field">Game<select id="p-game"></select></label>
+        <label class="check"><input type="checkbox" id="p-adm" checked> Show valid commands</label>
+        <button class="btn" id="p-new">New game</button>
+        <span style="flex: 1;"></span>
+        <button class="btn primary" id="p-step">Next turn</button>
+        <button class="btn" id="p-auto">Auto-play</button>
+      </div>
+    </div>
+    <div class="play">
+      <div class="stack" style="gap: 12px;">
+        <div class="goal"><span class="lbl">GOAL</span><div id="p-goal"></div></div>
+        <div class="timeline" id="p-tl" aria-live="polite"></div>
+        <div class="card">
+          <h3>Take over</h3>
+          <p class="small muted">In the full build you can type a command to play the next turn yourself.</p>
+          <form class="takeover" id="p-take"><input id="p-cmd" type="text" placeholder="e.g. open chest" aria-label="Your command"><button class="btn">Send</button></form>
+          <p class="small muted" id="p-take-note" style="margin: 8px 0 0;" hidden>Prototype only: the live game engine is not connected here.</p>
+        </div>
+      </div>
+      <aside class="rail">
+        <div class="card">
+          <h3>Score</h3>
+          <div class="meter" aria-hidden="true"><i id="p-meter"></i></div>
+          <div class="kv" style="margin-top: 8px;"><span class="muted">Points</span><span id="p-score">0 / 3</span></div>
+          <div class="kv"><span class="muted">Turn</span><span id="p-turn">0 / 8</span></div>
+          <div class="kv"><span class="muted">Total reward</span><span id="p-ret">0.00</span></div>
+          <div class="kv"><span class="muted">Invalid outputs</span><span id="p-inv">0</span></div>
+        </div>
+        <div class="card" id="p-admcard">
+          <h3>Valid commands now</h3>
+          <div class="cmds" id="p-cmds"></div>
+        </div>
+        <div class="card">
+          <h3>What you are seeing</h3>
+          <p class="small" style="margin: 0;">The grey italic text is the model's own reasoning, streamed as it is generated. The boxed line is the command it sent to the game.</p>
+        </div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- COMPARE -->
+  <section id="v-compare" class="stack" hidden>
+    <div>
+      <h1>Compare</h1>
+      <p class="muted">The same game, played by the untrained and the trained agent, turn by turn.</p>
+      <div class="card controls">
+        <label class="field">Game<select id="c-game"></select></label>
+        <span style="flex: 1;"></span>
+        <button class="btn" id="c-reset">Restart</button>
+        <button class="btn primary" id="c-step">Next turn (both)</button>
+      </div>
+    </div>
+    <div class="goal"><span class="lbl">GOAL</span><div id="c-goal"></div></div>
+    <div class="cmp">
+      <div><h3>Untrained <span class="chip" id="c-s0">0 / 3</span></h3><div class="timeline" id="c-tl0"></div></div>
+      <div><h3>Trained <span class="chip" id="c-s1">0 / 3</span></h3><div class="timeline" id="c-tl1"></div></div>
+    </div>
+  </section>
+
+  <!-- REPLAY -->
+  <section id="v-replay" class="stack" hidden>
+    <div>
+      <h1>Replay</h1>
+      <p class="muted">Recorded games from evaluation. Works without a GPU.</p>
+      <div class="card controls">
+        <label class="field">Agent<select id="r-model"><option value="">All</option><option value="trained">Trained</option><option value="base">Untrained</option></select></label>
+        <label class="field">Outcome<select id="r-out"><option value="">All</option><option value="won">Won</option><option value="lost">Lost</option></select></label>
+      </div>
+    </div>
+    <div class="card tw">
+      <table>
+        <thead><tr><th>Game</th><th>Agent</th><th>Level</th><th>Outcome</th><th style="text-align: right;">Score</th><th style="text-align: right;">Turns</th></tr></thead>
+        <tbody id="r-rows"></tbody>
+      </table>
+    </div>
+    <div id="r-detail" hidden>
+      <h2 id="r-title"></h2>
+      <div class="timeline" id="r-tl"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+(function () {
+  var $ = function (s) { return document.querySelector(s); };
+  var el = function (tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
+  var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  /* ---------- sample data ---------- */
+  var KITCHEN = 'You are in the kitchen. There is a table. On the table is a key. A door leads east.';
+  var HALL = 'You are in the hallway. It is dark to the north. There is a lamp on a shelf. A door leads south.';
+  var CELLAR = 'You are in the cellar. Shelves line the walls. A wooden box sits in the corner.';
+  var GAMES = [
+    {
+      id: 'L1-9042', level: 1, max: 3, limit: 8,
+      goal: 'Find the key, unlock the chest in the bedroom, and take the coin.',
+      start: KITCHEN, adm0: ['take key', 'go east', 'look', 'inventory'],
+      scripts: {
+        trained: [
+          { think: 'The goal needs a key first. I can see one on the table, so I should pick it up before leaving.', cmd: 'take key', obs: 'You pick up the key.', score: 1, adm: ['go east', 'drop key', 'look', 'inventory'] },
+          { think: 'I have the key. The chest is in the bedroom and the only exit is east.', cmd: 'go east', obs: 'You are in the bedroom. There is a locked chest here.', score: 1, adm: ['unlock chest with key', 'go west', 'look', 'inventory'] },
+          { think: 'The chest is locked and I am holding the key, so unlocking comes before opening.', cmd: 'unlock chest with key', obs: 'You unlock the chest.', score: 2, adm: ['open chest', 'lock chest with key', 'go west', 'look'] },
+          { think: 'Unlocked but still closed. Open it to see inside.', cmd: 'open chest', obs: 'You open the chest. Inside is a coin.', score: 2, adm: ['take coin', 'close chest', 'go west', 'look'] },
+          { think: 'The coin is the goal. Take it.', cmd: 'take coin', obs: 'You take the coin. You win!', score: 3, adm: [], done: 'won' }
+        ],
+        base: [
+          { think: 'I should explore. Let me look around the room first.', cmd: 'look', obs: KITCHEN, score: 0, adm: ['take key', 'go east', 'look', 'inventory'] },
+          { think: 'There is a door east. The chest is probably that way.', cmd: 'go east', obs: 'You are in the bedroom. There is a locked chest here.', score: 0, adm: ['go west', 'look', 'inventory'] },
+          { think: 'A chest. I will open it to get the coin.', cmd: 'open chest', obs: 'The chest is locked.', score: 0, adm: ['go west', 'look', 'inventory'] },
+          { think: 'It is locked, maybe I can force it open or there is another way in. The coin must be inside the chest so I need to get in somehow', cmd: null, obs: '(No command found in the output. Turn wasted.)', score: 0, adm: ['go west', 'look', 'inventory'] },
+          { think: 'Try the chest again.', cmd: 'open chest', obs: 'The chest is locked.', score: 0, adm: ['go west', 'look', 'inventory'] },
+          { think: 'I need a key. There was one in the kitchen.', cmd: 'go west', obs: KITCHEN, score: 0, adm: ['take key', 'go east', 'look', 'inventory'] },
+          { think: 'Take the key now.', cmd: 'take key', obs: 'You pick up the key.', score: 1, adm: ['go east', 'drop key', 'look', 'inventory'] },
+          { think: 'Back to the chest.', cmd: 'go east', obs: 'You are in the bedroom. There is a locked chest here.', score: 1, adm: [], done: 'lost' }
+        ]
+      }
+    },
+    {
+      id: 'L1-9017', level: 1, max: 3, limit: 12,
+      goal: 'Light the lamp, explore the cellar to the north, and take the map.',
+      start: HALL, adm0: ['take lamp', 'go north', 'go south', 'look'],
+      scripts: {
+        trained: [
+          { think: 'The cellar is north and it is dark. The goal mentions lighting the lamp, so I need the lamp first.', cmd: 'take lamp', obs: 'You take the lamp.', score: 1, adm: ['light lamp', 'go north', 'go south', 'look'] },
+          { think: 'Holding the lamp. Light it before going into the dark.', cmd: 'light lamp', obs: 'The lamp glows warmly.', score: 1, adm: ['go north', 'go south', 'drop lamp', 'look'] },
+          { think: 'Now I can see. Head north to the cellar.', cmd: 'go north', obs: CELLAR, score: 2, adm: ['open box', 'examine shelves', 'go south', 'look'] },
+          { think: 'A box is the most likely place for something valuable. Check it.', cmd: 'open box', obs: 'The box is empty apart from dust.', score: 2, adm: ['examine shelves', 'close box', 'go south', 'look'] },
+          { think: 'Not in the box. The shelves are the other thing mentioned here.', cmd: 'examine shelves', obs: 'On the top shelf is a rolled-up map.', score: 2, adm: ['take map', 'go south', 'look'] },
+          { think: 'That is the map from the goal. Take it.', cmd: 'take map', obs: 'You take the map. You win!', score: 3, adm: [], done: 'won' }
+        ],
+        base: [
+          { think: 'The goal says the cellar is north. Go there.', cmd: 'go north', obs: 'It is too dark to see. You stumble back into the hallway.', score: 0, adm: ['take lamp', 'go north', 'go south', 'look'] },
+          { think: 'North did not work. Try south instead.', cmd: 'go south', obs: 'You are on the porch. Nothing of interest. A door leads north.', score: 0, adm: ['go north', 'look', 'inventory'] },
+          { think: 'Nothing here. Go back.', cmd: 'go north', obs: HALL, score: 0, adm: ['take lamp', 'go north', 'go south', 'look'] },
+          { think: 'It is dark to the north so I probably need light, there is a lamp here, I could take it and then light it and then', cmd: null, obs: '(No command found in the output. Turn wasted.)', score: 0, adm: ['take lamp', 'go north', 'go south', 'look'] },
+          { think: 'Take the lamp.', cmd: 'take lamp', obs: 'You take the lamp.', score: 1, adm: ['light lamp', 'go north', 'go south', 'look'] },
+          { think: 'I have a lamp now, go north.', cmd: 'go north', obs: 'It is too dark to see. You stumble back into the hallway.', score: 1, adm: ['light lamp', 'go north', 'go south', 'look'] },
+          { think: 'The lamp must be off. Light it.', cmd: 'light lamp', obs: 'The lamp glows warmly.', score: 1, adm: ['go north', 'go south', 'drop lamp', 'look'] },
+          { think: 'Try north again.', cmd: 'go north', obs: CELLAR, score: 2, adm: ['open box', 'examine shelves', 'go south', 'look'] },
+          { think: 'Look at the shelves.', cmd: 'examine shelves', obs: 'On the top shelf is a rolled-up map.', score: 2, adm: ['take map', 'go south', 'look'] },
+          { think: 'Take the map.', cmd: 'take map', obs: 'You take the map. You win!', score: 3, adm: [], done: 'won' }
+        ]
+      }
+    }
+  ];
+  function gameById(id) { for (var k = 0; k < GAMES.length; k++) if (GAMES[k].id === id) return GAMES[k]; return GAMES[0]; }
+
+  var METRICS = [
+    { label: 'Win rate', before: '22%', after: '71%', delta: '+49 pts' },
+    { label: 'Average score', before: '0.41', after: '0.86', delta: '+0.45' },
+    { label: 'Turns to win', before: '9.2', after: '6.1', delta: '−3.1' },
+    { label: 'Invalid outputs', before: '18%', after: '3%', delta: '−15 pts' }
+  ];
+  var LEVELS = [
+    { name: 'Level 1', v: [4, 22, 71], ci: [3, 8, 9] },
+    { name: 'Level 2', v: [1, 9, 48], ci: [2, 6, 10] },
+    { name: 'Level 3', v: [0, 3, 27], ci: [1, 3, 9] }
+  ];
+  var CURVE = [0.30, 0.31, 0.29, 0.34, 0.38, 0.37, 0.43, 0.47, 0.52, 0.50, 0.58, 0.63, 0.66, 0.70, 0.69, 0.75, 0.79, 0.81, 0.84, 0.85];
+
+  /* Replay rows are derived from the scripts, so the table always matches what plays. */
+  var EPISODES = [];
+  GAMES.forEach(function (G) {
+    ['trained', 'base'].forEach(function (m) {
+      var sc = G.scripts[m], last = sc[sc.length - 1];
+      EPISODES.push({ game: G, model: m, out: last.done, score: last.score + ' / ' + G.max, turns: sc.length });
+    });
+  });
+
+  /* ---------- tiles ---------- */
+  function tiles(host) {
+    METRICS.forEach(function (m) {
+      var c = el('div', 'card tile');
+      c.appendChild(el('div', 'label', m.label));
+      var v = el('div', 'vals');
+      v.appendChild(el('span', 'before', m.before));
+      v.appendChild(el('span', 'arrow', '→'));
+      v.appendChild(el('span', 'after', m.after));
+      c.appendChild(v);
+      c.appendChild(el('div', 'delta', m.delta));
+      host.appendChild(c);
+    });
+  }
+  tiles($('#tiles')); tiles($('#tiles2'));
+
+  /* ---------- charts ---------- */
+  var NS = 'http://www.w3.org/2000/svg';
+  function s(tag, attrs, text) { var n = document.createElementNS(NS, tag); for (var k in attrs) n.setAttribute(k, attrs[k]); if (text != null) n.textContent = text; return n; }
+  (function bars() {
+    var svg = $('#bars'), x0 = 44, y0 = 220, h = 190, gw = 160, bw = 36;
+    [0, 25, 50, 75, 100].forEach(function (t) {
+      var y = y0 - h * t / 100;
+      svg.appendChild(s('line', { x1: x0, x2: 540, y1: y, y2: y, stroke: 'currentColor', 'stroke-opacity': t ? 0.12 : 0.5 }));
+      svg.appendChild(s('text', { x: x0 - 8, y: y + 4, 'text-anchor': 'end', 'font-size': 11, fill: 'currentColor', 'fill-opacity': 0.7 }, t + '%'));
+    });
+    var fills = ['none', 'var(--sand)', 'var(--accent)'];
+    LEVELS.forEach(function (L, i) {
+      var gx = x0 + 24 + i * gw;
+      L.v.forEach(function (v, j) {
+        var x = gx + j * (bw + 6), bh = h * v / 100, y = y0 - bh;
+        svg.appendChild(s('rect', { x: x, y: y, width: bw, height: Math.max(bh, 1), rx: 3, style: 'fill:' + fills[j] + ';stroke:currentColor', 'stroke-width': 1 }));
+        var c = h * L.ci[j] / 100, cx = x + bw / 2;
+        svg.appendChild(s('line', { x1: cx, x2: cx, y1: Math.max(y - c, y0 - h), y2: Math.min(y + c, y0), stroke: 'currentColor', 'stroke-width': 1.5 }));
+        svg.appendChild(s('text', { x: cx, y: Math.max(y - c, y0 - h) - 5, 'text-anchor': 'middle', 'font-size': 11, fill: 'currentColor' }, v + '%'));
+      });
+      svg.appendChild(s('text', { x: gx + (3 * bw + 12) / 2, y: y0 + 20, 'text-anchor': 'middle', 'font-size': 12, fill: 'currentColor' }, L.name));
+    });
+  })();
+  (function curve() {
+    var svg = $('#curve'), x0 = 40, y0 = 220, w = 300, h = 190;
+    [0, 0.5, 1].forEach(function (t) {
+      var y = y0 - h * t;
+      svg.appendChild(s('line', { x1: x0, x2: x0 + w, y1: y, y2: y, stroke: 'currentColor', 'stroke-opacity': t ? 0.12 : 0.5 }));
+      svg.appendChild(s('text', { x: x0 - 8, y: y + 4, 'text-anchor': 'end', 'font-size': 11, fill: 'currentColor', 'fill-opacity': 0.7 }, t.toFixed(1)));
+    });
+    var pts = CURVE.map(function (v, i) { return [x0 + w * i / (CURVE.length - 1), y0 - h * v]; });
+    var d = pts.map(function (p, i) { return (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1); }).join(' ');
+    svg.appendChild(s('path', { d: d + ' L' + (x0 + w) + ' ' + y0 + ' L' + x0 + ' ' + y0 + ' Z', style: 'fill:var(--accent-soft)', 'fill-opacity': 0.6 }));
+    svg.appendChild(s('path', { d: d, fill: 'none', style: 'stroke:var(--accent)', 'stroke-width': 2.5 }));
+    var last = pts[pts.length - 1];
+    svg.appendChild(s('circle', { cx: last[0], cy: last[1], r: 4.5, style: 'fill:var(--accent)' }));
+    svg.appendChild(s('text', { x: x0, y: y0 + 20, 'font-size': 11, fill: 'currentColor', 'fill-opacity': 0.7 }, 'step 0'));
+    svg.appendChild(s('text', { x: x0 + w, y: y0 + 20, 'text-anchor': 'end', 'font-size': 11, fill: 'currentColor', 'fill-opacity': 0.7 }, 'step 400'));
+  })();
+
+  /* ---------- game timeline component ---------- */
+  function Game(host, G, model, onUpdate) {
+    var script = G.scripts[model];
+    var i = 0, busy = false, prev = 0, ret = 0, inv = 0, auto = false, dead = false;
+    var timers = [];
+    function later(fn, ms) { var t = setTimeout(function () { if (!dead) fn(); }, ms); timers.push(t); }
+    function opening() {
+      host.textContent = '';
+      var t = el('div', 'turn'); var b = el('div', 'body');
+      b.appendChild(el('span', 'lbl', 'GAME'));
+      b.appendChild(el('div', 'obs', G.start));
+      t.appendChild(b); host.appendChild(t);
+    }
+    function state() { return { turn: i, score: prev, ret: ret, inv: inv, done: i >= script.length, busy: busy, adm: i === 0 ? G.adm0 : (script[i - 1].adm || []) }; }
+    function finish(card, T) {
+      if (dead) return;
+      var bad = T.cmd == null;
+      card.cmdEl.textContent = bad ? 'no command' : '> ' + T.cmd;
+      card.cmdEl.className = 'cmd' + (bad ? ' bad' : '');
+      card.cmdEl.hidden = false;
+      card.obsWrap.hidden = false;
+      card.obsEl.textContent = T.obs;
+      var r = (T.score - prev) / G.max - (bad ? 0.02 : 0);
+      prev = T.score; ret += r; if (bad) inv += 1;
+      card.chip.textContent = 'reward ' + (r > 0 ? '+' : '') + r.toFixed(2);
+      card.chip.className = 'chip' + (r > 0 ? ' pos' : r < 0 ? ' neg' : '');
+      i += 1; busy = false;
+      if (T.done) host.appendChild(el('div', 'end' + (T.done === 'lost' ? ' lost' : ''), T.done === 'won' ? 'Won in ' + i + ' turns' : 'Turn limit reached. Game not solved.'));
+      onUpdate(state());
+      if (auto && i < script.length) later(step, reduce ? 0 : 500); else auto = false;
+    }
+    function step(instant) {
+      if (dead || busy || i >= script.length) return;
+      busy = true; onUpdate(state());
+      var T = script[i];
+      var t = el('div', 'turn'), head = el('header'), body = el('div', 'body');
+      head.appendChild(el('span', null, 'TURN ' + (i + 1)));
+      var chip = el('span', 'chip', 'thinking…'); head.appendChild(chip);
+      body.appendChild(el('span', 'lbl', 'REASONING'));
+      var think = el('div', 'think'); body.appendChild(think);
+      var cmdEl = el('div', 'cmd'); cmdEl.hidden = true; body.appendChild(cmdEl);
+      var obsWrap = el('div'); obsWrap.hidden = true;
+      obsWrap.appendChild(el('span', 'lbl', 'GAME'));
+      var obsEl = el('div', 'obs'); obsWrap.appendChild(obsEl); body.appendChild(obsWrap);
+      t.appendChild(head); t.appendChild(body); host.appendChild(t);
+      var card = { cmdEl: cmdEl, obsWrap: obsWrap, obsEl: obsEl, chip: chip };
+      if (reduce || instant === true) { think.textContent = T.think; finish(card, T); return; }
+      var n = 0, timer = setInterval(function () {
+        if (dead) { clearInterval(timer); return; }
+        n += 3; think.textContent = T.think.slice(0, n);
+        if (n >= T.think.length) { clearInterval(timer); later(function () { finish(card, T); }, 250); }
+      }, 24);
+      timers.push(timer);
+    }
+    function destroy() {
+      dead = true; auto = false;
+      timers.forEach(function (t) { clearTimeout(t); clearInterval(t); });
+      timers = [];
+    }
+    opening();
+    return {
+      step: function () { auto = false; step(); },
+      auto: function () { auto = true; step(); },
+      all: function () { while (i < script.length) step(true); },
+      state: state,
+      destroy: destroy
+    };
+  }
+
+  function fillGameSelect(sel) {
+    GAMES.forEach(function (G) {
+      var o = el('option', null, 'Level ' + G.level + ' · seed ' + G.id.split('-')[1]);
+      o.value = G.id; sel.appendChild(o);
+    });
+  }
+  fillGameSelect($('#p-game')); fillGameSelect($('#c-game'));
+
+  /* ---------- play view ---------- */
+  var game, playG;
+  function paintPlay(st) {
+    $('#p-score').textContent = st.score + ' / ' + playG.max;
+    $('#p-turn').textContent = st.turn + ' / ' + playG.limit;
+    $('#p-ret').textContent = st.ret.toFixed(2);
+    $('#p-inv').textContent = st.inv;
+    $('#p-meter').style.width = (100 * st.score / playG.max) + '%';
+    $('#p-step').disabled = st.busy || st.done;
+    $('#p-auto').disabled = st.busy || st.done;
+    var host = $('#p-cmds'); host.textContent = '';
+    (st.adm.length ? st.adm : ['none']).forEach(function (c) { host.appendChild(el('span', null, c)); });
+  }
+  function newGame() {
+    if (game) game.destroy();
+    playG = gameById($('#p-game').value);
+    $('#p-goal').textContent = playG.goal;
+    $('#p-take-note').hidden = true;
+    game = Game($('#p-tl'), playG, $('#p-model').value, paintPlay);
+    paintPlay(game.state());
+  }
+  $('#p-new').addEventListener('click', newGame);
+  $('#p-model').addEventListener('change', newGame);
+  $('#p-game').addEventListener('change', newGame);
+  $('#p-step').addEventListener('click', function () { game.step(); });
+  $('#p-auto').addEventListener('click', function () { game.auto(); });
+  $('#p-adm').addEventListener('change', function (e) { $('#p-admcard').hidden = !e.target.checked; });
+  $('#p-take').addEventListener('submit', function (e) { e.preventDefault(); $('#p-take-note').hidden = false; });
+  newGame();
+
+  /* ---------- compare view ---------- */
+  var g0, g1, cmpG;
+  function cmpPaint() {
+    if (!g0 || !g1) return;
+    var a = g0.state(), b = g1.state();
+    $('#c-s0').textContent = a.score + ' / ' + cmpG.max;
+    $('#c-s1').textContent = b.score + ' / ' + cmpG.max;
+    $('#c-step').disabled = a.busy || b.busy || (a.done && b.done);
+  }
+  function cmpReset() {
+    if (g0) g0.destroy();
+    if (g1) g1.destroy();
+    g0 = g1 = null;
+    cmpG = gameById($('#c-game').value);
+    $('#c-goal').textContent = cmpG.goal;
+    g0 = Game($('#c-tl0'), cmpG, 'base', cmpPaint);
+    g1 = Game($('#c-tl1'), cmpG, 'trained', cmpPaint);
+    cmpPaint();
+  }
+  $('#c-reset').addEventListener('click', cmpReset);
+  $('#c-game').addEventListener('change', cmpReset);
+  $('#c-step').addEventListener('click', function () { g0.step(); g1.step(); });
+  cmpReset();
+
+  /* ---------- replay view ---------- */
+  var replayGame;
+  function rows() {
+    var m = $('#r-model').value, o = $('#r-out').value, host = $('#r-rows');
+    host.textContent = '';
+    EPISODES.filter(function (e) { return (!m || e.model === m) && (!o || e.out === o); }).forEach(function (e) {
+      var tr = el('tr'); tr.tabIndex = 0;
+      [e.game.id, e.model === 'trained' ? 'Trained' : 'Untrained', e.game.level, e.out === 'won' ? 'Won' : 'Lost'].forEach(function (v) { tr.appendChild(el('td', null, v)); });
+      tr.appendChild(el('td', 'num', e.score)); tr.appendChild(el('td', 'num', e.turns));
+      var open = function () {
+        if (replayGame) replayGame.destroy();
+        $('#r-detail').hidden = false;
+        $('#r-title').textContent = e.game.id + ' · ' + (e.model === 'trained' ? 'Trained' : 'Untrained');
+        replayGame = Game($('#r-tl'), e.game, e.model, function () {});
+        replayGame.all();
+        $('#r-detail').scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+      };
+      tr.addEventListener('click', open);
+      tr.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') open(); });
+      host.appendChild(tr);
+    });
+  }
+  $('#r-model').addEventListener('change', rows);
+  $('#r-out').addEventListener('change', rows);
+  rows();
+
+  /* ---------- routing ---------- */
+  var VIEWS = ['overview', 'results', 'play', 'compare', 'replay'];
+  function route() {
+    var h = location.hash.slice(1), v = VIEWS.indexOf(h) >= 0 ? h : 'overview';
+    VIEWS.forEach(function (n) { $('#v-' + n).hidden = n !== v; });
+    Array.prototype.forEach.call(document.querySelectorAll('nav a'), function (a) {
+      if (a.getAttribute('href') === '#' + v) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+    });
+    window.scrollTo(0, 0);
+  }
+  window.addEventListener('hashchange', route);
+  route();
+})();
+</script>
+</body>
+</html>

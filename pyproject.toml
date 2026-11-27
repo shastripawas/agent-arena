@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fagent"
+version = "0.0.1"
+description = "Foundation Agent: RL fine-tuning of a small LLM on TextWorld games."
+requires-python = ">=3.10"
+# Keep in step with requirements.txt. Later phases add their packages here.
+dependencies = [
+    "textworld>=1.6",
+    "pyyaml>=6.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=7.4"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+filterwarnings = [
+    # TextWorld-made games trigger this from jericho; TextWorld tracks score itself.
+    "ignore::UserWarning:jericho.*",
+]
+markers = [
+    "cpu: fast unit test, no GPU, part of `pytest -m cpu` (must stay under a minute in total)",
+    "gpu: needs a CUDA GPU (run on Colab/Kaggle)",
+    "slow: needs no GPU but takes minutes; run explicitly with the phase folder",
+]

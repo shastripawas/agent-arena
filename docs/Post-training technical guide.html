@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Post-training technical guide</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<script>
+  window.MathJax = {
+    tex: { inlineMath: [['\\(', '\\)']], displayMath: [['\\[', '\\]']] },
+    svg: { fontCache: 'global' }
+  };
+</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mathjax/3.2.2/es5/tex-svg.min.js" async></script>
+<style>
+  /* Layout idea: contents rail beside one reading column; equations and code sit in framed panels. */
+  :root {
+    --bg: #f3f6f5;
+    --surface: #ffffff;
+    --ink: #16211f;
+    --muted: #56655f;
+    --line: #cdd7d3;
+    --accent: #0a6b6b;
+    --accent-soft: #cfe9e5;
+    --inuse: #ebe5d2;
+    --font-display: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
+    --font-body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+    --font-mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #101716; --surface: #172120; --ink: #e3ece9; --muted: #98aaa5;
+      --line: #2e3d3a; --accent: #5fcdc3; --accent-soft: #15423f; --inuse: #3b3829;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #101716; --surface: #172120; --ink: #e3ece9; --muted: #98aaa5;
+    --line: #2e3d3a; --accent: #5fcdc3; --accent-soft: #15423f; --inuse: #3b3829;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  html { scroll-behavior: smooth; }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+  body { background: var(--bg); color: var(--ink); font-family: var(--font-body); font-size: 17px; line-height: 1.6; }
+  .page { max-width: 1140px; margin: 0 auto; padding: 40px 20px 72px; display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 48px; }
+  @media (max-width: 880px) { .page { grid-template-columns: 1fr; gap: 24px; } nav.toc { position: static; } }
+  nav.toc { position: sticky; top: 24px; align-self: start; font-size: 14px; max-height: calc(100vh - 48px); overflow-y: auto; }
+  nav.toc .stamp { margin-bottom: 10px; }
+  nav.toc ol { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 5px; color: var(--muted); }
+  nav.toc a { color: var(--ink); text-decoration: none; }
+  nav.toc a:hover { color: var(--accent); text-decoration: underline; }
+  a { color: var(--accent); }
+  a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  main { display: flex; flex-direction: column; gap: 46px; min-width: 0; }
+  .stamp { font-family: var(--font-mono); font-size: 13px; color: var(--muted); }
+  header { display: flex; flex-direction: column; gap: 10px; }
+  h1 { font-family: var(--font-display); font-weight: 700; font-size: clamp(30px, 5vw, 44px); line-height: 1.08; margin: 0; text-wrap: balance; }
+  .lede { font-size: 19px; margin: 0; max-width: 62ch; }
+  section { display: flex; flex-direction: column; gap: 14px; scroll-margin-top: 20px; }
+  h2 { font-family: var(--font-display); font-weight: 600; font-size: 26px; line-height: 1.2; margin: 0; text-wrap: balance; }
+  h2 .n { font-family: var(--font-mono); font-size: 15px; font-weight: 500; color: var(--accent); margin-right: 10px; }
+  h3 { font-size: 17px; font-weight: 600; margin: 8px 0 0; }
+  p, ul, ol { margin: 0; max-width: 70ch; }
+  ul, ol { padding-left: 22px; }
+  li + li { margin-top: 6px; }
+  code { font-family: var(--font-mono); font-size: 0.9em; background: var(--inuse); padding: 1px 5px; border-radius: 4px; }
+  pre { margin: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; overflow-x: auto; font-family: var(--font-mono); font-size: 13.5px; line-height: 1.55; }
+  pre code { background: none; padding: 0; font-size: inherit; }
+  .cap { font-size: 14px; color: var(--muted); }
+  .eq { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 6px 16px; overflow-x: auto; overflow-y: hidden; }
+  .eq.main { border: 2px solid var(--accent); }
+  mjx-container { color: var(--ink); }
+  .key { border-left: 4px solid var(--accent); background: var(--accent-soft); border-radius: 0 10px 10px 0; padding: 12px 16px; max-width: 70ch; }
+  .warn { border-left: 4px solid var(--ink); background: var(--inuse); border-radius: 0 10px 10px 0; padding: 12px 16px; max-width: 70ch; }
+  .warn b.tag, .open b.tag { font-family: var(--font-mono); font-size: 13px; font-weight: 500; display: block; color: var(--muted); }
+  .open { border-left: 4px dashed var(--muted); padding: 4px 0 4px 16px; max-width: 70ch; }
+  .tablewrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+  table { border-collapse: collapse; width: 100%; min-width: 580px; font-size: 15px; }
+  th, td { text-align: left; vertical-align: top; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+  tr:last-child td { border-bottom: 0; }
+  th { font-weight: 500; font-size: 13px; color: var(--muted); font-family: var(--font-mono); }
+  td:first-child { font-weight: 600; }
+  .num { font-variant-numeric: tabular-nums; text-align: right; }
+</style>
+</head>
+<body>
+<div class="page">
+  <nav class="toc" aria-label="Contents">
+    <div class="stamp">Contents</div>
+    <ol>
+      <li><a href="#map">The map</a></li>
+      <li><a href="#notation">Notation</a></li>
+      <li><a href="#sft">The SFT loss</a></li>
+      <li><a href="#lora">LoRA</a></li>
+      <li><a href="#qlora">Quantisation and memory</a></li>
+      <li><a href="#mdp">The game as a POMDP</a></li>
+      <li><a href="#pg">Getting reward into a loss</a></li>
+      <li><a href="#adv">Baselines and advantages</a></li>
+      <li><a href="#ppo">The clipped surrogate</a></li>
+      <li><a href="#grpo">GRPO</a></li>
+      <li><a href="#multi">Going multi-turn</a></li>
+      <li><a href="#impl">The loss we implement</a></li>
+      <li><a href="#fail">Failure modes and variants</a></li>
+      <li><a href="#warm">SFT warm-start</a></li>
+      <li><a href="#hyper">Hyperparameters</a></li>
+      <li><a href="#diag">What to log</a></li>
+      <li><a href="#gaps">What the papers do not cover</a></li>
+      <li><a href="#refs">References</a></li>
+    </ol>
+  </nav>
+
+  <main>
+    <header>
+      <div class="stamp">Technical guide · written 16 Nov 2026 · companion to the project guide</div>
+      <h1>Post-training, with the maths</h1>
+      <p class="lede">So the first guide said "we use the score to nudge the model". This one says exactly what the nudge is: which weights move, what the loss function is, and where the reward appears inside it.</p>
+    </header>
+
+    <section id="map">
+      <h2><span class="n">01</span>The map</h2>
+      <p>Post-training is everything done to a model after pretraining. There are three ideas in this document and they stack:</p>
+      <ol>
+        <li><strong>What we update.</strong> LoRA: a low-rank add-on, so we train well under 1 to 2 percent of the weights.</li>
+        <li><strong>What loss we minimise.</strong> A policy-gradient loss. It looks almost identical to the SFT loss, with one extra factor.</li>
+        <li><strong>How that extra factor is computed.</strong> That is the advantage, and GRPO is one specific recipe for it.</li>
+      </ol>
+      <div class="key">If you remember one line: <strong>RL fine-tuning is cross-entropy on the model's own outputs, with each output weighted by how much better than expected it turned out.</strong> The reward is never differentiated. It only sets the weight.</div>
+    </section>
+
+    <section id="notation">
+      <h2><span class="n">02</span>Notation</h2>
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th>Symbol</th><th>Meaning</th></tr></thead>
+          <tbody>
+            <tr><td>\(\pi_\theta\)</td><td>The policy: our language model with trainable parameters \(\theta\) (the LoRA weights)</td></tr>
+            <tr><td>\(y_j\)</td><td>One token</td></tr>
+            <tr><td>\(t = 1..T\)</td><td>Turn index within one game. \(T\) varies per game.</td></tr>
+            <tr><td>\(h_t\)</td><td>Everything in the prompt at turn \(t\): goal, history, newest observation</td></tr>
+            <tr><td>\(a_t\)</td><td>The action at turn \(t\): the full generated text (thinking plus command), a token sequence \(y_{t,1..L_t}\)</td></tr>
+            <tr><td>\(r_t\)</td><td>Reward received after turn \(t\)</td></tr>
+            <tr><td>\(\tau\)</td><td>A trajectory: \((h_1, a_1, r_1, \dots, h_T, a_T, r_T)\)</td></tr>
+            <tr><td>\(R(\tau)\)</td><td>Return: \(\sum_t r_t\)</td></tr>
+            <tr><td>\(G_t\)</td><td>Reward-to-go from turn \(t\): \(\sum_{k \ge t} \gamma^{k-t} r_k\)</td></tr>
+            <tr><td>\(i = 1..G\)</td><td>Index over the group of rollouts of the same game. \(G\) is the group size (not to be confused with \(G_t\)).</td></tr>
+            <tr><td>\(\hat{A}\)</td><td>Advantage estimate</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="sft">
+      <h2><span class="n">03</span>Starting point: the SFT loss</h2>
+      <p>You already know this one. Given a prompt \(x\) and a target answer \(y^\star\) written by someone else, supervised fine-tuning maximises the log-probability of the target, token by token:</p>
+      <div class="eq">\[ \mathcal{L}_{\text{SFT}}(\theta) \;=\; -\sum_{j=1}^{L} \log \pi_\theta\!\left(y^\star_j \mid x,\, y^\star_{\lt j}\right) \]</div>
+      <p>Two things to hold on to. The target comes from outside the model. And every target counts the same: there is no notion of one answer being better than another. RL changes both.</p>
+    </section>
+
+    <section id="lora">
+      <h2><span class="n">04</span>LoRA: what actually gets updated</h2>
+      <p>Take any weight matrix in the model, \(W_0 \in \mathbb{R}^{d \times k}\). Full fine-tuning learns an update \(\Delta W\) of the same size. LoRA assumes that update has low rank and writes it as a product of two thin matrices:</p>
+      <div class="eq main">\[ W \;=\; W_0 + \frac{\alpha}{r}\, B A, \qquad B \in \mathbb{R}^{d \times r},\quad A \in \mathbb{R}^{r \times k},\quad r \ll \min(d,k) \]</div>
+      <p>\(W_0\) is frozen. Only \(A\) and \(B\) receive gradients. The forward pass for an input \(x\) becomes:</p>
+      <div class="eq">\[ h \;=\; W_0 x + \frac{\alpha}{r}\, B (A x) \]</div>
+      <h3>Why it is cheap</h3>
+      <p>The trainable count per matrix drops from \(dk\) to \(r(d+k)\). For an illustrative square layer with \(d = k = 2048\) and \(r = 16\):</p>
+      <div class="eq">\[ dk = 4{,}194{,}304 \qquad\text{vs}\qquad r(d+k) = 16 \times 4096 = 65{,}536 \quad (\approx 1.6\%) \]</div>
+      <p class="cap">Illustrative dimensions. Read the real ones off the Qwen3.5-2B config.</p>
+      <h3>Initialisation and gradients</h3>
+      <p>\(A\) starts random (Gaussian or Kaiming) and \(B\) starts at zero, so \(BA = 0\) and the model begins exactly as the base model. The gradients, with \(g = \partial \mathcal{L} / \partial h\), are:</p>
+      <div class="eq">\[ \frac{\partial \mathcal{L}}{\partial B} = \frac{\alpha}{r}\, g\,(A x)^{\!\top}, \qquad \frac{\partial \mathcal{L}}{\partial A} = \frac{\alpha}{r}\, B^{\top} g\, x^{\top} \]</div>
+      <p>Note that at step zero \(B = 0\), so \(A\) gets no gradient. \(B\) moves first, then \(A\) follows. This is normal and not a bug you need to chase.</p>
+      <h3>The knobs</h3>
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th>Knob</th><th>What it does</th><th>Typical start</th></tr></thead>
+          <tbody>
+            <tr><td>Rank \(r\)</td><td>Capacity of the update. Higher learns more, costs more, overfits sooner.</td><td>16 to 32</td></tr>
+            <tr><td>\(\alpha\)</td><td>Scales the update by \(\alpha / r\). Acts like a learning-rate multiplier for the adapter.</td><td>\(\alpha = r\) or \(2r\)</td></tr>
+            <tr><td>Target modules</td><td>Which matrices get an adapter: attention projections, MLP projections, or both.</td><td>Both</td></tr>
+            <tr><td>Dropout</td><td>Dropout on the adapter path.</td><td>0 for RL</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="warn"><b class="tag">CHECK ON THE REAL MODEL</b>Qwen3.5 is described as a hybrid architecture (Gated DeltaNet), not a plain transformer. The module names that tutorials target (<code>q_proj</code>, <code>v_proj</code> and so on) may differ. Print the model's named modules and pick targets from that list.</div>
+      <h3>After training</h3>
+      <p>The adapter can be kept separate (a small file, swappable) or merged: \(W \leftarrow W_0 + \tfrac{\alpha}{r} BA\), after which inference costs the same as the base model.</p>
+    </section>
+
+    <section id="qlora">
+      <h2><span class="n">05</span>Quantisation and where the memory goes</h2>
+      <p>QLoRA adds one trick: store the frozen \(W_0\) in 4 bits per weight instead of 16, and keep only the small \(A\), \(B\) in 16-bit floats. Gradients pass through the quantised weights but never update them.</p>
+      <p>GPU memory during training is roughly the sum of four things:</p>
+      <ol>
+        <li><strong>Base weights.</strong> About 2 bytes per parameter in 16-bit, about 0.5 to 0.7 in 4-bit.</li>
+        <li><strong>Adapter weights plus optimiser state.</strong> Small. AdamW keeps two extra copies of the trainable weights only.</li>
+        <li><strong>Activations kept for backpropagation.</strong> Grows with sequence length times batch size times depth.</li>
+        <li><strong>Rollout generation.</strong> The key-value cache while the model plays.</li>
+      </ol>
+      <div class="key">LoRA shrinks item 2 and nothing else. Item 3 is the same as full fine-tuning, because gradients still flow through every layer. So on a T4, <strong>context length is the lever that matters most</strong>, not rank.</div>
+    </section>
+
+    <section id="mdp">
+      <h2><span class="n">06</span>The game as a POMDP</h2>
+      <p>A TextWorld game has a hidden state \(s_t\) (where everything is). The agent sees only an observation and must act from its history \(h_t\). One action is a whole chunk of text, so its probability factorises over tokens:</p>
+      <div class="eq">\[ \log \pi_\theta(a_t \mid h_t) \;=\; \sum_{j=1}^{L_t} \log \pi_\theta\!\left(y_{t,j} \mid h_t,\, y_{t,\lt j}\right) \]</div>
+      <p>The probability of a whole trajectory multiplies the policy's choices with the environment's responses:</p>
+      <div class="eq">\[ p_\theta(\tau) \;=\; \rho(s_1) \prod_{t=1}^{T} \pi_\theta(a_t \mid h_t)\; P(s_{t+1} \mid s_t, a_t) \]</div>
+      <p>And the thing we want to maximise is the expected return:</p>
+      <div class="eq main">\[ J(\theta) \;=\; \mathbb{E}_{\tau \sim p_\theta}\!\left[ R(\tau) \right] \;=\; \mathbb{E}_{\tau \sim p_\theta}\!\left[ \sum_{t=1}^{T} r_t \right] \]</div>
+      <p>The per-turn reward from the project guide, written out, is:</p>
+      <div class="eq">\[ r_t \;=\; \frac{\text{score}_t - \text{score}_{t-1}}{\text{max\_score}} \;-\; c \cdot \mathbb{1}[\text{invalid output at } t], \qquad c \approx 0.02 \]</div>
+    </section>
+
+    <section id="pg">
+      <h2><span class="n">07</span>How reward gets into a loss</h2>
+      <p>Here is the problem. \(R(\tau)\) comes out of a game engine. There is no gradient from the score back to the weights: the model's output is sampled, parsed as text and fed to a program. So we cannot just write "loss = minus reward" and call <code>backward()</code>.</p>
+      <p>The policy gradient theorem gets around this. Start from the definition and use \(\nabla p = p\, \nabla \log p\):</p>
+      <div class="eq">\[ \nabla_\theta J \;=\; \nabla_\theta \sum_\tau p_\theta(\tau) R(\tau) \;=\; \sum_\tau p_\theta(\tau)\, \nabla_\theta \log p_\theta(\tau)\, R(\tau) \;=\; \mathbb{E}_{\tau}\!\left[ \nabla_\theta \log p_\theta(\tau)\, R(\tau) \right] \]</div>
+      <p>Now take the log of \(p_\theta(\tau)\) from the previous section. The start state and the environment transitions do not depend on \(\theta\), so their gradients are zero and they vanish:</p>
+      <div class="eq">\[ \nabla_\theta \log p_\theta(\tau) \;=\; \sum_{t=1}^{T} \nabla_\theta \log \pi_\theta(a_t \mid h_t) \]</div>
+      <p>This is the whole trick. We never needed to differentiate the game. One more refinement: an action cannot affect rewards that came before it, so each action is paired with the reward-to-go, not the full return:</p>
+      <div class="eq main">\[ \nabla_\theta J \;=\; \mathbb{E}_{\tau}\!\left[ \sum_{t=1}^{T} \nabla_\theta \log \pi_\theta(a_t \mid h_t)\; G_t \right] \]</div>
+      <h3>Turning the gradient into a loss</h3>
+      <p>Autograd wants a scalar to differentiate. So we write down a function whose gradient is the expression above, estimated from \(N\) sampled trajectories:</p>
+      <div class="eq main">\[ \mathcal{L}_{\text{PG}}(\theta) \;=\; -\frac{1}{N} \sum_{i=1}^{N} \sum_{t=1}^{T_i} \underbrace{G_{i,t}}_{\text{constant weight}} \;\cdot\; \underbrace{\sum_{j} \log \pi_\theta\!\left(y_{i,t,j} \mid h_{i,t},\, y_{i,t,\lt j}\right)}_{\text{same term as in SFT}} \]</div>
+      <p>Compare this with the SFT loss in section 3:</p>
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th></th><th>SFT</th><th>Policy gradient</th></tr></thead>
+          <tbody>
+            <tr><td>Target tokens</td><td>Written by someone else</td><td>Sampled from the model itself</td></tr>
+            <tr><td>Weight on each target</td><td>1</td><td>\(G_t\), later replaced by an advantage \(\hat{A}_t\). Can be negative.</td></tr>
+            <tr><td>Gradient flows through</td><td>The log-probabilities</td><td>The log-probabilities only. The weight is detached.</td></tr>
+            <tr><td>Data</td><td>Fixed dataset</td><td>Regenerated after every update, because the policy changed</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>So "including reward in the loss" means: multiply the log-likelihood of what the model did by a number derived from the reward, and treat that number as a constant.</p>
+      <div class="warn"><b class="tag">A PRACTICAL CONSEQUENCE</b>The value of this loss is not a progress meter. It does not go down steadily the way an SFT loss does, because the data distribution changes every step. Watch the mean return instead.</div>
+    </section>
+
+    <section id="adv">
+      <h2><span class="n">08</span>Baselines and advantages</h2>
+      <p>The estimator above is correct on average but very noisy. If every return is positive, every action gets pushed up, just by different amounts. The fix is to subtract a baseline \(b\) that does not depend on the action:</p>
+      <div class="eq">\[ \mathbb{E}_{a \sim \pi_\theta}\!\left[ \nabla_\theta \log \pi_\theta(a \mid h)\; b(h) \right] \;=\; b(h)\, \nabla_\theta \sum_a \pi_\theta(a \mid h) \;=\; b(h)\, \nabla_\theta 1 \;=\; 0 \]</div>
+      <p>So subtracting \(b\) leaves the expected gradient unchanged and can cut the variance a lot. The weight \(G_t - b\) is called the <strong>advantage</strong>: how much better this action did than expected.</p>
+      <p>There are two families of baseline, and the choice between them is the main design decision in this project.</p>
+      <h3>Family 1: a learned critic (PPO style)</h3>
+      <p>Train a second function \(V_\phi(h_t)\) to predict the reward-to-go. Then use generalised advantage estimation (GAE):</p>
+      <div class="eq">\[ \delta_t = r_t + \gamma V_\phi(h_{t+1}) - V_\phi(h_t), \qquad \hat{A}_t^{\text{GAE}} = \sum_{l \ge 0} (\gamma \lambda)^l\, \delta_{t+l} \]</div>
+      <p>This gives a baseline matched to the exact situation at each turn. The cost is a second model to train and hold in memory.</p>
+      <h3>Family 2: a group of samples (GRPO style)</h3>
+      <p>Play the same game \(G\) times and use the group's average return as the baseline. No second model. The cost is \(G\) rollouts per game and a cruder baseline. This is the route we approved, and section 10 gives it in full.</p>
+    </section>
+
+    <section id="ppo">
+      <h2><span class="n">09</span>The clipped surrogate</h2>
+      <p>Rollouts are expensive, so we want more than one gradient step from each batch. But after the first step, the policy \(\pi_\theta\) is no longer the policy \(\pi_{\theta_\text{old}}\) that generated the data. The correction is an importance ratio per token:</p>
+      <div class="eq">\[ \rho_j(\theta) \;=\; \frac{\pi_\theta(y_j \mid \cdot)}{\pi_{\theta_\text{old}}(y_j \mid \cdot)} \;=\; \exp\!\big( \log \pi_\theta(y_j \mid \cdot) - \log \pi_{\theta_\text{old}}(y_j \mid \cdot) \big) \]</div>
+      <p>Maximising \(\rho\, \hat{A}\) alone lets the policy run far from the data. PPO clips the ratio so each update stays in a small trust region:</p>
+      <div class="eq main">\[ \mathcal{L}_{\text{clip}}(\theta) \;=\; -\,\mathbb{E}\Big[ \min\big( \rho_j\, \hat{A},\;\; \operatorname{clip}(\rho_j,\, 1-\epsilon,\, 1+\epsilon)\, \hat{A} \big) \Big] \]</div>
+      <p>How to read the \(\min\): when the advantage is positive, the gain from raising the token's probability is capped once \(\rho\) exceeds \(1+\epsilon\). When it is negative, the gain from lowering it is capped below \(1-\epsilon\). Moves in the harmful direction are never capped.</p>
+      <p>Note that at the first gradient step \(\theta = \theta_\text{old}\), so \(\rho = 1\) everywhere and the gradient of this loss equals the plain policy gradient from section 7 with \(\hat{A}\) as the weight. Clipping only matters from the second step on the same batch.</p>
+      <p>This requires storing \(\log \pi_{\theta_\text{old}}\) for every generated token at rollout time. That is one more field for the recorder.</p>
+    </section>
+
+    <section id="grpo">
+      <h2><span class="n">10</span>GRPO</h2>
+      <p>GRPO (Shao et al., 2024, introduced with DeepSeekMath) is the clipped surrogate with a group baseline. For a prompt \(q\), sample \(G\) outputs \(o_1..o_G\) from \(\pi_{\theta_\text{old}}\), score each to get \(R_i\), and set:</p>
+      <div class="eq main">\[ \hat{A}_i \;=\; \frac{R_i - \operatorname{mean}\big(\{R_1..R_G\}\big)}{\operatorname{std}\big(\{R_1..R_G\}\big)} \]</div>
+      <p>Every token in output \(i\) gets the same advantage \(\hat{A}_i\). The objective, maximised, is:</p>
+      <div class="eq">\[ J_{\text{GRPO}}(\theta) = \mathbb{E}\!\left[ \frac{1}{G} \sum_{i=1}^{G} \frac{1}{|o_i|} \sum_{j=1}^{|o_i|} \Big\{ \min\big( \rho_{i,j} \hat{A}_i,\; \operatorname{clip}(\rho_{i,j}, 1-\epsilon, 1+\epsilon) \hat{A}_i \big) - \beta\, D_{\text{KL}}\big[ \pi_\theta \,\|\, \pi_{\text{ref}} \big] \Big\} \right] \]</div>
+      <p>The KL term keeps the policy near a reference model (usually the starting model). It is estimated per token with a form that is always non-negative:</p>
+      <div class="eq">\[ D_{\text{KL}}\big[\pi_\theta \,\|\, \pi_{\text{ref}}\big] \;\approx\; \frac{\pi_{\text{ref}}(y_j \mid \cdot)}{\pi_\theta(y_j \mid \cdot)} - \log \frac{\pi_{\text{ref}}(y_j \mid \cdot)}{\pi_\theta(y_j \mid \cdot)} - 1 \]</div>
+      <h3>A worked group</h3>
+      <p>The four attempts from the project guide, now with the standard deviation included:</p>
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th>Rollout</th><th class="num">\(R_i\)</th><th class="num">\(R_i - \text{mean}\)</th><th class="num">\(\hat{A}_i\)</th></tr></thead>
+          <tbody>
+            <tr><td>A</td><td class="num">1.00</td><td class="num">+0.55</td><td class="num">+1.43</td></tr>
+            <tr><td>B</td><td class="num">0.60</td><td class="num">+0.15</td><td class="num">+0.39</td></tr>
+            <tr><td>C</td><td class="num">0.20</td><td class="num">−0.25</td><td class="num">−0.65</td></tr>
+            <tr><td>D</td><td class="num">0.00</td><td class="num">−0.45</td><td class="num">−1.17</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="cap">Mean 0.45. Population standard deviation \(\sqrt{0.59/4} \approx 0.384\).</p>
+      <p>Dividing by the standard deviation makes the advantages scale-free: a group whose returns differ by 0.01 produces the same size of update as one whose returns differ by 1. That is helpful for stability and is also a known source of trouble, covered in section 13.</p>
+    </section>
+
+    <section id="multi">
+      <h2><span class="n">11</span>Going multi-turn</h2>
+      <p>Plain GRPO was written for one prompt and one answer. A game has many turns and a reward at each. There are three ways to bridge that. The first two are from the literature. The third is my generalisation, and you should treat it as a proposal.</p>
+      <h3>Option A: episode-level (merged reward)</h3>
+      <p>Treat the whole game as one long output. Sum all rewards into \(R_i\), compute \(\hat{A}_i\) as in section 10, and apply it to every generated token in every turn of rollout \(i\). The multi-turn paper calls this baseline GRPO-MR.</p>
+      <p>Simple, and it is what stock GRPO trainers give you. The weakness: a good first move in a game that later went wrong gets the same negative weight as the mistake that ruined it.</p>
+      <h3>Option B: what the MT-GRPO paper does (two turns)</h3>
+      <p>Zeng et al. (2025) separate a turn-level reward \(R^T\) from an outcome reward \(R^O\), normalise each across the group, and assign:</p>
+      <div class="eq">\[ \hat{A}_{i,1} \;=\; \hat{A}_i^{T} + \lambda\, \hat{A}_i^{O}, \qquad \hat{A}_{i,2} \;=\; \hat{A}_i^{O} \]</div>
+      <p>So turn 1 is credited for its own reward plus a share \(\lambda\) of the final outcome, and turn 2 only for the outcome. The paper defines this for exactly two turns, uses no discount factor, and does not report the value of \(\lambda\).</p>
+      <h3>Option C: reward-to-go per turn (our extension to T turns)</h3>
+      <p>The natural generalisation is to give each turn its own reward-to-go and normalise across the group at each turn index:</p>
+      <div class="eq main">\[ G_{i,t} = \sum_{k=t}^{T_i} \gamma^{\,k-t}\, r_{i,k}, \qquad \hat{A}_{i,t} \;=\; \frac{G_{i,t} - \mu_t}{\sigma_t + \varepsilon}, \qquad \mu_t, \sigma_t \text{ over rollouts still running at turn } t \]</div>
+      <p>With two turns and \(\gamma = 1\) this has the same structure as option B: the first turn sees its own reward plus what follows, the last turn sees only its own.</p>
+      <div class="warn"><b class="tag">KNOWN WEAKNESSES OF OPTION C</b>
+        <ul>
+          <li>After turn 1 the rollouts are in different situations, so \(\mu_t\) is not a baseline for the same state. It is a cruder baseline than a critic would give.</li>
+          <li>Games end at different turns. At late turns few rollouts remain, so \(\mu_t\) and \(\sigma_t\) are noisy. With one survivor there is no baseline at all.</li>
+          <li>Including a rollout's own return in its baseline adds a small bias. Leave-one-out (average of the other \(G-1\)) removes it.</li>
+        </ul>
+      </div>
+      <div class="open"><b class="tag">RECOMMENDED ORDER</b>Implement option A first because it needs no custom trainer. Measure it. Then add option C and compare on the same games. That comparison is itself a small result worth having.</div>
+    </section>
+
+    <section id="impl">
+      <h2><span class="n">12</span>The loss we implement</h2>
+      <p>Putting the pieces together, for one group of \(G\) rollouts of one game, with \(\beta = 0\) to begin with:</p>
+      <div class="eq main">\[ \mathcal{L}(\theta) \;=\; -\,\frac{1}{\sum_{i,t} L_{i,t}} \sum_{i=1}^{G} \sum_{t=1}^{T_i} \sum_{j=1}^{L_{i,t}} \min\!\big( \rho_{i,t,j}\, \hat{A}_{i,t},\;\; \operatorname{clip}(\rho_{i,t,j},\, 1-\epsilon,\, 1+\epsilon)\, \hat{A}_{i,t} \big) \]</div>
+      <p>The sum over \(j\) runs over <strong>tokens the model generated</strong> only. Prompt tokens, the goal and the game's observations are masked out: the model did not choose them. Thinking tokens are included, which is how reasoning gets trained.</p>
+<pre><code># Sketch, not tested code. One group = G rollouts of the same game.
+def group_loss(model, group, gamma=1.0, clip=0.2, eps=1e-6):
+    # 1. reward-to-go for every turn
+    for traj in group:
+        g = 0.0
+        for turn in reversed(traj.turns):
+            g = turn.reward + gamma * g
+            turn.G = g
+
+    # 2. normalise across the group, per turn index (option C)
+    T_max = max(len(tr.turns) for tr in group)
+    for t in range(T_max):
+        alive = [tr.turns[t] for tr in group if len(tr.turns) > t]
+        Gs = torch.tensor([u.G for u in alive])
+        mu = Gs.mean()
+        sd = ((Gs - mu) ** 2).mean().sqrt()
+        for u in alive:
+            u.adv = float((u.G - mu) / (sd + eps)) if len(alive) > 1 else 0.0
+
+    # 3. clipped surrogate on generated tokens only
+    per_token = []
+    for traj in group:
+        for u in traj.turns:
+            # log-probs of the action tokens under the CURRENT policy, shape [L]
+            logp = action_logprobs(model, u.prompt_ids, u.action_ids)
+            ratio = torch.exp(logp - u.old_logprobs)      # old_logprobs saved at rollout
+            s1 = ratio * u.adv
+            s2 = torch.clamp(ratio, 1 - clip, 1 + clip) * u.adv
+            per_token.append(-torch.min(s1, s2))
+    return torch.cat(per_token).mean()</code></pre>
+      <h3>Two implementation notes that save a lot of compute</h3>
+      <ul>
+        <li><strong>One forward pass per game, if history is append-only.</strong> If the prompt at turn \(t+1\) is exactly the prompt at turn \(t\) plus the action and new observation, then the final transcript contains every turn as a prefix. One pass over it yields the log-probabilities for all turns at once. Trimming or summarising history breaks this, and then each turn needs its own pass.</li>
+        <li><strong>Rollouts and training compete for the same 16&nbsp;GB.</strong> Generate the whole batch first with gradients off, store tokens and log-probabilities, free the cache, then train.</li>
+      </ul>
+    </section>
+
+    <section id="fail">
+      <h2><span class="n">13</span>Failure modes and the variants that address them</h2>
+      <p class="cap">The named variants below are described from my memory of those papers. I did not re-read them for this document, so check each before relying on it.</p>
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th>Problem</th><th>What you see</th><th>Why</th><th>Remedy</th></tr></thead>
+          <tbody>
+            <tr><td>Zero-variance groups</td><td>No learning on hard games</td><td>All \(G\) rollouts score the same (often all zero), so every advantage is zero</td><td>Easier curriculum, denser rewards, larger \(G\). DAPO resamples until a group has mixed outcomes.</td></tr>
+            <tr><td>Noise amplification</td><td>Unstable updates</td><td>Dividing by a tiny \(\sigma\) turns meaningless differences into full-size advantages</td><td>Floor on \(\sigma\), or drop the division (Dr. GRPO)</td></tr>
+            <tr><td>Length bias</td><td>Outputs drift longer or shorter</td><td>The \(1/|o_i|\) per-sequence average weights tokens of short and long outputs differently</td><td>Average over all tokens in the batch, as in the loss in section 12</td></tr>
+            <tr><td>Entropy collapse</td><td>All rollouts become identical</td><td>The policy becomes near-deterministic, so groups stop exploring and variance hits zero</td><td>Keep sampling temperature at 1, lower learning rate, asymmetric clipping (DAPO)</td></tr>
+            <tr><td>Token-ratio noise</td><td>High clip fraction on long outputs</td><td>Per-token ratios are noisy over hundreds of tokens</td><td>A single sequence-level ratio (GSPO)</td></tr>
+            <tr><td>Reward hacking</td><td>Return rises, win rate does not</td><td>The policy found a way to collect shaped reward without solving the task</td><td>Read recordings. Keep shaping small next to the true score.</td></tr>
+            <tr><td>Skill loss</td><td>Model stops using a behaviour</td><td>Outcome-only reward gave no credit to an intermediate step</td><td>Turn-level rewards. The MT-GRPO paper saw its outcome-only baseline stop calling its tool.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="warm">
+      <h2><span class="n">14</span>SFT warm-start</h2>
+      <p>You asked for learning beyond SFT, and that stands. But the evidence says a small dose of SFT first makes the RL much cheaper. The practitioner's guide reports that 60 SFT demonstrations followed by 400 RL episodes nearly matched 5,000 episodes of pure RL, and that demonstrations from a different domain hurt.</p>
+      <p>TextWorld can supply in-domain demonstrations for free: it exposes the winning command sequence for each generated game (<code>policy_commands</code> in <code>EnvInfos</code>). The warm-start loss is exactly section 3, with the walkthrough commands as targets.</p>
+      <div class="open"><b class="tag">STILL TO DECIDE</b>Walkthroughs contain commands only, with no thinking text. Training on them alone may teach the model to skip its reasoning. Options: train only the command line and leave thinking free, or have a stronger model write the reasoning. Worth a short discussion before phase 1.</div>
+    </section>
+
+    <section id="hyper">
+      <h2><span class="n">15</span>Hyperparameters</h2>
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th>Setting</th><th>MT-GRPO paper</th><th>Our starting point</th><th>Reason for the difference</th></tr></thead>
+          <tbody>
+            <tr><td>Model</td><td>Qwen2.5-7B</td><td>Qwen3.5-2B + LoRA</td><td>Fits a T4</td></tr>
+            <tr><td>Hardware</td><td>8× H100</td><td>1× T4, 16&nbsp;GB</td><td>Free tier</td></tr>
+            <tr><td>Group size \(G\)</td><td>21</td><td>4 to 8</td><td>Rollout cost. Expect noisier baselines.</td></tr>
+            <tr><td>Turns per episode</td><td>2</td><td>Up to about twice the shortest solution</td><td>Our task is longer. The guide found simple TextWorld tasks saturate near that budget.</td></tr>
+            <tr><td>KL weight \(\beta\)</td><td>0</td><td>0</td><td>Same. LoRA already limits drift.</td></tr>
+            <tr><td>Learning rate</td><td>\(10^{-6}\)</td><td>Around \(10^{-5}\), to tune</td><td>Adapters usually take a higher rate than full weights. The paper does not say which it trained.</td></tr>
+            <tr><td>Clip \(\epsilon\)</td><td>Not reported</td><td>0.2</td><td>The usual PPO default</td></tr>
+            <tr><td>Discount \(\gamma\)</td><td>None</td><td>1.0</td><td>Episodes are short</td></tr>
+            <tr><td>Max new tokens per turn</td><td>1024 total</td><td>About 128</td><td>Memory and time</td></tr>
+            <tr><td>LoRA rank, \(\alpha\)</td><td>Not stated</td><td>16 to 32, \(\alpha = r\)</td><td>Common practice</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="cap">Our column is my estimate, not a tested configuration.</p>
+    </section>
+
+    <section id="diag">
+      <h2><span class="n">16</span>What to log during training</h2>
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th>Metric</th><th>Healthy</th><th>Alarm</th></tr></thead>
+          <tbody>
+            <tr><td>Mean return per batch</td><td>Noisy upward trend</td><td>Flat for hundreds of steps</td></tr>
+            <tr><td>Fraction of zero-variance groups</td><td>Well under half</td><td>Most groups: the games are too hard or too easy</td></tr>
+            <tr><td>Clip fraction (share of tokens with \(\rho\) outside \(1 \pm \epsilon\))</td><td>Low</td><td>High: steps are too large</td></tr>
+            <tr><td>Approximate KL, \(\mathbb{E}[\log \pi_{\text{old}} - \log \pi_\theta]\)</td><td>Small and steady</td><td>Spikes</td></tr>
+            <tr><td>Token entropy of the policy</td><td>Slow decline</td><td>Sharp drop towards zero</td></tr>
+            <tr><td>Invalid command rate</td><td>Falling</td><td>Rising</td></tr>
+            <tr><td>Mean generated length</td><td>Stable</td><td>Drifting to the cap or to near zero</td></tr>
+            <tr><td>Win rate on held-out games</td><td>Rising with return</td><td>Flat while return rises: reward hacking</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="gaps">
+      <h2><span class="n">17</span>What the papers do not cover</h2>
+      <p>Having now read both sources properly, three things need saying plainly, because they qualify the choices we approved earlier.</p>
+      <ol>
+        <li><strong>MT-GRPO was tested on two turns only.</strong> One search call, then an answer, on TriviaQA, with a 7B model. Extending it to games of ten or more turns (option C) is our own step and is untested.</li>
+        <li><strong>The practitioner's guide ran TextWorld with PPO, not GRPO.</strong> It found PPO more sample-efficient and more robust, especially on harder tasks, and that GRPO underperformed PPO on some benchmarks while being cheaper. It also found PPO's gain shrank from 88% on the simplest TextWorld setting to 51% on the hardest.</li>
+        <li><strong>Neither paper used a 2B model on one small GPU.</strong></li>
+      </ol>
+      <p>So the reason for choosing GRPO stays the same, which is that it needs no critic and fits our memory. But it is the cheaper option, not the one shown to work best on this environment. If option A and option C both stall, the fallback is turn-level PPO with a small value head sharing the frozen base model.</p>
+    </section>
+
+    <section id="refs">
+      <h2><span class="n">18</span>References</h2>
+      <ul>
+        <li><a href="https://arxiv.org/pdf/2505.11821v2">Zeng et al., Reinforcing Multi-Turn Reasoning in LLM Agents via Turn-Level Credit Assignment (2025)</a>. Source for option B, the hyperparameter column, and the tool-dropping failure.</li>
+        <li><a href="https://www.alphaxiv.org/abs/2510.01132">Wang and Ammanabrolu, A Practitioner's Guide to Multi-turn Agentic Reinforcement Learning (2025)</a>. Read through a summary page, not the full PDF. Source for the PPO comparison, SFT warm-start and curriculum findings.</li>
+        <li><a href="https://aclanthology.org/2026.findings-eacl.328.pdf">Turn-Level Advantage Estimation with PPO (EACL Findings 2026)</a>. The fallback method. Not yet read in full.</li>
+        <li>From memory, not re-read for this document: Hu et al., LoRA (2021); Dettmers et al., QLoRA (2023); Schulman et al., PPO (2017) and GAE (2015); Shao et al., DeepSeekMath, which introduced GRPO (2024); DAPO, Dr. GRPO and GSPO (2025).</li>
+        <li>Companion pages: <a href="https://claude.ai/artifact/4RgbMnhcyrYAGAJGd5uj3J">project guide</a> and <a href="https://claude.ai/artifact/LGAFzZv7f9PZb1i4aNpcpL">architecture</a>.</li>
+      </ul>
+    </section>
+  </main>
+</div>
+</body>
+</html>

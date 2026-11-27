@@ -1,0 +1,10 @@
+# Foundation Agent: Python dependencies.
+#
+# Phase 0 only (environment and scaffolding). Later phases add their own
+# packages here when they are scaffolded (Phase 2: torch, transformers, peft, ...).
+# Exact versions that pass on Kaggle are frozen into requirements.lock at the
+# Phase 0 handoff; this file holds lower bounds only.
+
+textworld>=1.6      # game generation (tw-make), tw-play, textworld.gym
+pyyaml>=6.0         # configs/*.yaml
+pytest>=7.4         # test suite (markers: cpu, gpu, slow)

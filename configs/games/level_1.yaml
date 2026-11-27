@@ -1,0 +1,20 @@
+# Level 1: the easiest setting.
+# Matches the simplest setting in the practitioner's guide (PRACT-GUIDE): 2 rooms, 3 objects, 4-step quest.
+# Note: at this setting TextWorld reports max_score = 1, i.e. the game only scores on a win.
+
+level: 1
+world_size: 2          # rooms             (tw-make --world-size)
+nb_objects: 3          # minimum objects   (tw-make --nb-objects)
+quest_length: 4        # actions to win    (tw-make --quest-length)
+
+# Turn cap per episode. 50 is TextWorld's gym default. Open decision 6 (Phase 4)
+# may lower it to about twice the shortest solution length.
+max_episode_steps: 50
+
+# Seeds define the splits. A split holds `count` consecutive seeds starting at `start`.
+# Splits must never share a seed. Level N uses the block N_000_000..N_999_999 so
+# levels never share seeds either. Test seeds are used only by run_eval.py.
+splits:
+  train: {start: 1000000, count: 200}
+  val:   {start: 1100000, count: 50}
+  test:  {start: 1200000, count: 100}

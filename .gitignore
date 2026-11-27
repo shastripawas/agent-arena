@@ -1,0 +1,19 @@
+.mentor-on
+
+# Generated data and run outputs (see BUILD_PLAN.md §2)
+data/
+runs/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+build/
+dist/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+.ipynb_checkpoints/

@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Foundation agent project guide</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  /* Layout idea: a sticky contents rail beside one readable column; examples sit in framed panels. */
+  :root {
+    --bg: #f3f6f5;
+    --surface: #ffffff;
+    --ink: #16211f;
+    --muted: #56655f;
+    --line: #cdd7d3;
+    --accent: #0a6b6b;
+    --accent-soft: #cfe9e5;
+    --inuse: #ebe5d2;
+    --font-display: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
+    --font-body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+    --font-mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #101716; --surface: #172120; --ink: #e3ece9; --muted: #98aaa5;
+      --line: #2e3d3a; --accent: #5fcdc3; --accent-soft: #15423f; --inuse: #3b3829;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #101716; --surface: #172120; --ink: #e3ece9; --muted: #98aaa5;
+    --line: #2e3d3a; --accent: #5fcdc3; --accent-soft: #15423f; --inuse: #3b3829;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  html { scroll-behavior: smooth; }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+  body { background: var(--bg); color: var(--ink); font-family: var(--font-body); font-size: 17px; line-height: 1.6; }
+  .page { max-width: 1120px; margin: 0 auto; padding: 40px 20px 72px; display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 48px; }
+  @media (max-width: 860px) { .page { grid-template-columns: 1fr; gap: 24px; } nav.toc { position: static; } }
+  nav.toc { position: sticky; top: 24px; align-self: start; font-size: 14px; }
+  nav.toc .stamp { margin-bottom: 10px; }
+  nav.toc ol { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 5px; color: var(--muted); }
+  nav.toc a { color: var(--ink); text-decoration: none; }
+  nav.toc a:hover { color: var(--accent); text-decoration: underline; }
+  a { color: var(--accent); }
+  a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  main { display: flex; flex-direction: column; gap: 44px; min-width: 0; }
+  .stamp { font-family: var(--font-mono); font-size: 13px; color: var(--muted); }
+  header { display: flex; flex-direction: column; gap: 10px; }
+  h1 { font-family: var(--font-display); font-weight: 700; font-size: clamp(30px, 5vw, 44px); line-height: 1.08; margin: 0; text-wrap: balance; }
+  .lede { font-size: 19px; margin: 0; max-width: 62ch; }
+  section { display: flex; flex-direction: column; gap: 14px; scroll-margin-top: 20px; }
+  h2 { font-family: var(--font-display); font-weight: 600; font-size: 26px; line-height: 1.2; margin: 0; text-wrap: balance; }
+  h2 .n { font-family: var(--font-mono); font-size: 15px; font-weight: 500; color: var(--accent); margin-right: 10px; }
+  h3 { font-size: 17px; font-weight: 600; margin: 6px 0 0; }
+  p, ul, ol { margin: 0; max-width: 68ch; }
+  ul, ol { padding-left: 22px; }
+  li + li { margin-top: 6px; }
+  code { font-family: var(--font-mono); font-size: 0.9em; background: var(--inuse); padding: 1px 5px; border-radius: 4px; }
+  pre { margin: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; overflow-x: auto; font-family: var(--font-mono); font-size: 13.5px; line-height: 1.55; }
+  pre code { background: none; padding: 0; font-size: inherit; }
+  .cap { font-size: 14px; color: var(--muted); }
+  .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+  .key { border-left: 4px solid var(--accent); background: var(--accent-soft); border-radius: 0 10px 10px 0; padding: 12px 16px; max-width: 68ch; }
+  .open { border-left: 4px dashed var(--muted); padding: 4px 0 4px 16px; max-width: 68ch; color: var(--ink); }
+  .open b { font-family: var(--font-mono); font-size: 13px; font-weight: 500; color: var(--muted); display: block; }
+  .tablewrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+  table { border-collapse: collapse; width: 100%; min-width: 560px; font-size: 15px; }
+  th, td { text-align: left; vertical-align: top; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+  tr:last-child td { border-bottom: 0; }
+  th { font-weight: 500; font-size: 13px; color: var(--muted); font-family: var(--font-mono); }
+  td:first-child { font-weight: 600; }
+  .num { font-variant-numeric: tabular-nums; text-align: right; }
+  figure { margin: 0; }
+  .scroll { overflow-x: auto; }
+  figure svg { display: block; width: 100%; min-width: 720px; height: auto; color: var(--ink); font-family: var(--font-body); }
+  .box { fill: var(--inuse); stroke: var(--ink); stroke-width: 1.2; }
+  .box.model { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 2; }
+  .box.log { fill: none; stroke-dasharray: 5 4; }
+  .flow { fill: none; stroke: currentColor; stroke-width: 1.5; }
+  .tap { fill: none; stroke: var(--muted); stroke-width: 1.2; stroke-dasharray: 4 4; }
+  .t { font-size: 14px; font-weight: 600; fill: currentColor; }
+  .d { font-size: 12px; fill: currentColor; }
+  .lbl { font-size: 12px; fill: var(--muted); font-family: var(--font-mono); }
+  .game { white-space: pre-wrap; font-family: var(--font-mono); font-size: 13.5px; line-height: 1.6; }
+  .game .cmd { color: var(--accent); font-weight: 500; }
+  .game .sc { color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="page">
+  <nav class="toc" aria-label="Contents">
+    <div class="stamp">Contents</div>
+    <ol>
+      <li><a href="#short">The short version</a></li>
+      <li><a href="#what">What we are building</a></li>
+      <li><a href="#env">What the environment is</a></li>
+      <li><a href="#declare">How we declare it</a></li>
+      <li><a href="#io">Input and output</a></li>
+      <li><a href="#loop">One turn, step by step</a></li>
+      <li><a href="#record">How it is recorded</a></li>
+      <li><a href="#reward">The reward</a></li>
+      <li><a href="#learn">How learning happens</a></li>
+      <li><a href="#vocab">The RL vocabulary</a></li>
+      <li><a href="#eval">How we know it worked</a></li>
+      <li><a href="#budget">Fitting it on a free T4</a></li>
+      <li><a href="#later">What comes later</a></li>
+      <li><a href="#start">Where we start</a></li>
+      <li><a href="#gloss">Glossary</a></li>
+    </ol>
+  </nav>
+
+  <main>
+    <header>
+      <div class="stamp">Project guide · written 16 Nov 2026 · read this before the architecture page</div>
+      <h1>What we are building, in plain terms</h1>
+      <p class="lede">So you have a diagram with a lot of boxes on it. This guide walks through the same project slowly, one question at a time, so that by the end you can explain every box to someone else.</p>
+    </header>
+
+    <section id="short">
+      <h2><span class="n">01</span>The short version</h2>
+      <p>We take a small open language model. We make it play text adventure games. Every game gives it a score. We then use that score to nudge the model so that next time it reasons a bit better and scores a bit higher. Repeat a few thousand times.</p>
+      <p>That is the whole of phase 1. Everything else in this guide is detail on those four sentences.</p>
+      <div class="key"><strong>Why games?</strong> Note that we do not care about games as such. We care about a model that can think for several steps towards a goal. A text game is the cheapest place to practise that, because the game itself tells us whether the thinking worked. No dataset, no human labels.</div>
+    </section>
+
+    <section id="what">
+      <h2><span class="n">02</span>What we are building</h2>
+      <p>The long-term aim is an agent with several parts: a core model, memory, a world model, goals and a sense of reward. Think of these as the agent's mental states. We are not building all of them now.</p>
+      <p>Right now we build three things:</p>
+      <ol>
+        <li><strong>A player.</strong> The model (Qwen3.5-2B) wrapped in a little code so it can read a game and type a command.</li>
+        <li><strong>A recorder.</strong> Code that saves everything the player saw, thought and did, with the reward for each step.</li>
+        <li><strong>A trainer.</strong> Code that reads those recordings and updates the model. The method is called multi-turn GRPO. Section 9 explains it without maths.</li>
+      </ol>
+      <p>Note that we never change the big model's own weights. We attach a small add-on called a LoRA and train only that. This is what lets the whole thing fit on a free GPU.</p>
+    </section>
+
+    <section id="env">
+      <h2><span class="n">03</span>What exactly the environment is</h2>
+      <p>The environment is the world the agent lives in. For us it is <strong>TextWorld</strong>, an open-source tool from Microsoft Research that makes text adventure games. A game is a handful of rooms, some objects, and a task. Everything happens in text. The game describes where you are, you type a short command, the game tells you what happened.</p>
+      <p>Here is what one game looks like. I wrote this example by hand to show the shape, so the wording of a real game will differ.</p>
+      <div class="panel game"><span class="sc">GOAL</span>  Find the key, unlock the chest in the bedroom, and take the coin.
+
+<span class="sc">GAME</span>  You are in the kitchen. There is a table. On the table is a key.
+      A door leads east.
+<span class="cmd">YOU   &gt; take key</span>
+<span class="sc">GAME</span>  You pick up the key.                          <span class="sc">score 1 of 3</span>
+<span class="cmd">YOU   &gt; go east</span>
+<span class="sc">GAME</span>  You are in the bedroom. There is a locked chest here.
+<span class="cmd">YOU   &gt; unlock chest with key</span>
+<span class="sc">GAME</span>  You unlock the chest.                         <span class="sc">score 2 of 3</span>
+<span class="cmd">YOU   &gt; open chest</span>
+<span class="sc">GAME</span>  You open the chest. Inside is a coin.
+<span class="cmd">YOU   &gt; take coin</span>
+<span class="sc">GAME</span>  You take the coin. You win!                   <span class="sc">score 3 of 3</span></div>
+      <p>Three properties make this a good first environment:</p>
+      <ul>
+        <li><strong>It needs several steps.</strong> You cannot win in one move, so the model has to plan and remember.</li>
+        <li><strong>It scores itself.</strong> The game knows the correct solution and awards points as you make progress.</li>
+        <li><strong>It is endless.</strong> TextWorld generates new games from a random seed, so we never run out of practice material and never have to collect data.</li>
+      </ul>
+    </section>
+
+    <section id="declare">
+      <h2><span class="n">04</span>How the environment is declared</h2>
+      <p>"Declaring" the environment means two things: making game files, and loading one in Python so code can play it.</p>
+      <h3>Making a game</h3>
+      <p>TextWorld ships a command called <code>tw-make</code>. You give it a few numbers and it writes a game file.</p>
+<pre><code>tw-make custom --world-size 5 --nb-objects 10 --quest-length 5 \
+        --seed 1234 --output tw_games/game_1234.z8</code></pre>
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th>Setting</th><th>What it controls</th><th>Effect on difficulty</th></tr></thead>
+          <tbody>
+            <tr><td><code>--world-size</code></td><td>Number of rooms</td><td>More rooms means more wandering</td></tr>
+            <tr><td><code>--nb-objects</code></td><td>Number of objects you can interact with</td><td>More objects means more distractions</td></tr>
+            <tr><td><code>--quest-length</code></td><td>Minimum number of commands needed to win</td><td>Longer quests need longer plans</td></tr>
+            <tr><td><code>--seed</code></td><td>The random number that fixes the game</td><td>Same seed, same game, every time</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>So these three numbers are our difficulty dial. We start with tiny games (one or two rooms, a quest of two or three commands) and turn the dial up as the model improves. This is called a <strong>curriculum</strong>.</p>
+      <p>Note that seeds also give us a clean train and test split. Say seeds 1 to 2,000 are for training and 9,000 to 9,200 are never trained on. If the model does well on the second group, it learned to reason and did not just memorise.</p>
+      <h3>Loading a game in Python</h3>
+<pre><code>import textworld.gym
+from textworld import EnvInfos
+
+# Ask the game to also hand us some extras each turn.
+infos = EnvInfos(objective=True, admissible_commands=True,
+                 max_score=True, won=True, lost=True)
+
+env_id = textworld.gym.register_game("tw_games/game_1234.z8",
+                                     request_infos=infos,
+                                     max_episode_steps=50)
+env = textworld.gym.make(env_id)
+
+obs, info = env.reset()                    # start: first description
+obs, score, done, info = env.step("take key")   # one move</code></pre>
+      <p class="cap">This follows the TextWorld documentation. Check it against the version you install, as small details change between releases.</p>
+      <p>That is the entire interface. <code>reset()</code> starts a game and returns the opening text. <code>step(command)</code> sends one command and returns four things: the new text, the score so far, whether the game is over, and the extras we asked for.</p>
+    </section>
+
+    <section id="io">
+      <h2><span class="n">05</span>Input and output</h2>
+      <p>There are two levels here and it helps to keep them apart.</p>
+      <h3>For one turn of one game</h3>
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th></th><th>What it is</th><th>Example</th></tr></thead>
+          <tbody>
+            <tr><td>Input to the model</td><td>One prompt, built by our code: the rules, the goal, what has happened so far, and the newest text from the game</td><td>"Goal: take the coin. So far: you took the key. Now: You are in the bedroom. There is a locked chest here."</td></tr>
+            <tr><td>Output from the model</td><td>A short piece of thinking, then exactly one command</td><td>"I have the key and the chest is locked, so I should unlock it. COMMAND: unlock chest with key"</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>Both are plain text. This is what "acting through language" means: the model's thoughts are text and its actions are text.</p>
+      <h3>For the whole project</h3>
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th></th><th>What it is</th></tr></thead>
+          <tbody>
+            <tr><td>What goes in</td><td>The base model (downloaded, free), the TextWorld generator, and our settings: difficulty, reward rules, training options</td></tr>
+            <tr><td>What comes out</td><td>A trained LoRA file (small, tens of megabytes), a folder of recorded games, and a results table comparing the model before and after training</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="loop">
+      <h2><span class="n">06</span>How the agent and the environment interact</h2>
+      <p>So how does a language model "play"? It cannot. It only turns text into more text. Our code sits between the model and the game and passes messages back and forth. One round of that is called a <strong>turn</strong>.</p>
+      <figure class="panel">
+        <div class="scroll">
+        <svg viewBox="0 0 1000 300" role="img" aria-label="One turn: the game returns text and a score, the prompt builder adds the goal and history, the model thinks and writes a command, the parser extracts the command and sends it back to the game. A logger records every turn.">
+          <defs>
+            <marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="currentColor"/></marker>
+          </defs>
+          <rect class="box" x="20" y="50" width="190" height="80" rx="8"/>
+          <text class="t" x="115" y="82" text-anchor="middle">1 · Game</text>
+          <text class="d" x="115" y="104" text-anchor="middle">returns text and score</text>
+
+          <rect class="box" x="270" y="50" width="190" height="80" rx="8"/>
+          <text class="t" x="365" y="82" text-anchor="middle">2 · Prompt builder</text>
+          <text class="d" x="365" y="104" text-anchor="middle">adds goal and history</text>
+
+          <rect class="box model" x="520" y="50" width="190" height="80" rx="8"/>
+          <text class="t" x="615" y="82" text-anchor="middle">3 · Model</text>
+          <text class="d" x="615" y="104" text-anchor="middle">thinks, writes a command</text>
+
+          <rect class="box" x="770" y="50" width="190" height="80" rx="8"/>
+          <text class="t" x="865" y="82" text-anchor="middle">4 · Parser</text>
+          <text class="d" x="865" y="104" text-anchor="middle">pulls out the command</text>
+
+          <line class="flow" x1="210" y1="90" x2="268" y2="90" marker-end="url(#a1)"/>
+          <line class="flow" x1="460" y1="90" x2="518" y2="90" marker-end="url(#a1)"/>
+          <line class="flow" x1="710" y1="90" x2="768" y2="90" marker-end="url(#a1)"/>
+          <polyline class="flow" points="865,130 865,180 115,180 115,132" marker-end="url(#a1)"/>
+          <text class="lbl" x="700" y="172" text-anchor="middle">command, e.g. "open chest"</text>
+
+          <line class="tap" x1="500" y1="180" x2="500" y2="222"/>
+          <rect class="box log" x="370" y="224" width="260" height="56" rx="8"/>
+          <text class="t" x="500" y="248" text-anchor="middle">Logger</text>
+          <text class="d" x="500" y="267" text-anchor="middle">saves every turn to a file</text>
+        </svg>
+        </div>
+        <figcaption class="cap">Only box 3 is the neural network. Boxes 2 and 4 and the logger are ordinary Python that we write.</figcaption>
+      </figure>
+      <p>In code, a whole game is one small loop:</p>
+<pre><code>obs, info = env.reset()
+history = []
+done = False
+
+while not done:
+    prompt  = build_prompt(info["objective"], history, obs)   # box 2
+    output  = model.generate(prompt)                          # box 3
+    command = parse_command(output)                           # box 4
+    obs, score, done, info = env.step(command)                # box 1
+    reward  = compute_reward(score, command, info)            # section 8
+    log_turn(prompt, output, command, obs, reward)            # section 7
+    history.append((command, obs))</code></pre>
+      <p>Two details worth knowing now:</p>
+      <ul>
+        <li><strong>The parser matters.</strong> The model writes free text, so sometimes it will not produce a usable command. We agree a format (for example, the last line must start with <code>COMMAND:</code>) and treat anything else as a wasted turn.</li>
+        <li><strong>The game ends in three ways.</strong> The agent wins, the agent loses, or it runs out of turns (we set a limit, 50 in the example above).</li>
+      </ul>
+      <div class="open"><b>STILL TO DECIDE</b>TextWorld can tell us the list of commands that are valid right now (<code>admissible_commands</code>). Showing that list to the model makes the game much easier. Hiding it makes the model work the commands out. A sensible start is to show it on the easiest games and remove it later.</div>
+    </section>
+
+    <section id="record">
+      <h2><span class="n">07</span>How the interaction is recorded</h2>
+      <p>Everything the logger saves for one game, start to finish, is called a <strong>trajectory</strong> (or an episode). It is the only thing the trainer ever sees, so if something is not in the recording, the model cannot learn from it.</p>
+      <p>We save one line per turn in a plain text file. One line looks like this:</p>
+<pre><code>{
+  "game_seed": 1234,
+  "rollout": 2,              // which of the repeated attempts at this game
+  "turn": 3,
+  "prompt": "Goal: ... So far: ... Now: You are in the bedroom ...",
+  "model_output": "I have the key and the chest is locked ... COMMAND: unlock chest with key",
+  "command": "unlock chest with key",
+  "valid": true,
+  "observation": "You unlock the chest.",
+  "score": 2,
+  "max_score": 3,
+  "reward": 0.333,
+  "done": false
+}</code></pre>
+      <p>And one summary line per game: the seed, the difficulty settings, which version of the model played, the total reward, whether it won, and how many turns it took.</p>
+      <p>We use these recordings for three jobs:</p>
+      <ul>
+        <li><strong>Training.</strong> The trainer needs the exact prompt, the exact output and the reward.</li>
+        <li><strong>Debugging.</strong> When the score does not move, you open the file and read what the model was actually thinking. This is the single most useful habit in this project.</li>
+        <li><strong>Measuring.</strong> Win rates and average scores are computed from the summary lines.</li>
+      </ul>
+    </section>
+
+    <section id="reward">
+      <h2><span class="n">08</span>What the reward is</h2>
+      <p>The reward is one number per turn that says how good that turn was. It is the only teaching signal the model gets, so the model will become whatever the reward pays for. Choose it with care.</p>
+      <p>TextWorld already gives us a score that goes up each time the agent completes a step of the quest. We build on that. Here is the starting recipe I suggest:</p>
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th>Event in a turn</th><th>Reward</th><th>Why</th></tr></thead>
+          <tbody>
+            <tr><td>Score went up</td><td>Points gained, divided by the game's maximum score</td><td>Pays for real progress. A full win adds up to 1.0 whatever the game size.</td></tr>
+            <tr><td>Nothing changed</td><td class="num">0</td><td>Looking around is not wrong, it is just not progress.</td></tr>
+            <tr><td>Unusable output or a command the game rejects</td><td>Small penalty, about −0.02</td><td>Teaches the model to follow the format and use real commands.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>For the example game in section 3, the five turns earn 0.33, 0, 0.33, 0, 0.33. The total for the game is 1.0. That total is called the <strong>return</strong>.</p>
+      <div class="key"><strong>Why reward every turn and not just the win?</strong> If the only signal is "won" or "lost" at the very end, a weak model that never wins gets all zeros and learns nothing. Paying a little for each correct step gives it something to climb. This is what "turn-level rewards" means on the architecture page.</div>
+      <div class="open"><b>STILL TO DECIDE</b>The exact numbers above are a starting point, not a result. One known trap: if penalties are too large, the model learns to do nothing risky and stops exploring. We tune this by reading recordings.</div>
+    </section>
+
+    <section id="learn">
+      <h2><span class="n">09</span>How learning happens</h2>
+      <p>So far the model has only played. Here is how it improves. The method is <strong>GRPO</strong> (Group Relative Policy Optimization). The idea is simple once you see it with numbers.</p>
+      <ol>
+        <li><strong>Play the same game several times.</strong> The model's output has randomness in it, so four attempts at one game give four different stories. This set is the "group".</li>
+        <li><strong>Add up each attempt's rewards.</strong></li>
+        <li><strong>Compare each attempt with the group's average.</strong> Better than average is good. Worse than average is bad.</li>
+        <li><strong>Nudge the model.</strong> Make the text it wrote in the good attempts slightly more likely, and the text in the bad attempts slightly less likely.</li>
+      </ol>
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th>Attempt</th><th>What happened</th><th class="num">Return</th><th class="num">Minus group average (0.45)</th><th>Effect</th></tr></thead>
+          <tbody>
+            <tr><td>A</td><td>Won</td><td class="num">1.00</td><td class="num">+0.55</td><td>Strongly encouraged</td></tr>
+            <tr><td>B</td><td>Unlocked the chest, then ran out of turns</td><td class="num">0.60</td><td class="num">+0.15</td><td>Slightly encouraged</td></tr>
+            <tr><td>C</td><td>Took the key, then wandered</td><td class="num">0.20</td><td class="num">−0.25</td><td>Slightly discouraged</td></tr>
+            <tr><td>D</td><td>Never found the key</td><td class="num">0.00</td><td class="num">−0.45</td><td>Strongly discouraged</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="cap">Made-up numbers to show the mechanism. The real method also rescales these differences by how spread out the group is.</p>
+      <p>Why compare within a group? Because a return of 0.6 means nothing alone. On an easy game it is poor, on a hard game it is excellent. Comparing attempts at the same game removes that problem, and it means we need no second network to judge how good a situation is. That second network is called a critic, and skipping it is what saves us memory.</p>
+      <p>"Multi-turn" just means each attempt is a whole game of many turns rather than a single question and answer, and that rewards are attached to individual turns.</p>
+      <p>Note that I have explained the idea here, not the exact formula. The precise version we implement comes from the paper on the architecture page, which we should both read before writing the trainer.</p>
+    </section>
+
+    <section id="vocab">
+      <h2><span class="n">10</span>The RL vocabulary, mapped to our project</h2>
+      <p>You asked for an MDP-based approach. An MDP (Markov decision process) is just a formal way to describe "something acts, the world changes, a reward arrives". Here is each term next to the thing it means for us.</p>
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th>Term</th><th>Plain meaning</th><th>In our project</th></tr></thead>
+          <tbody>
+            <tr><td>Agent</td><td>The thing that decides</td><td>Qwen3.5-2B plus its LoRA, plus our wrapper code</td></tr>
+            <tr><td>Environment</td><td>The world it acts in</td><td>One TextWorld game</td></tr>
+            <tr><td>State</td><td>The true situation of the world</td><td>Where every object is. The agent never sees this in full.</td></tr>
+            <tr><td>Observation</td><td>What the agent is shown</td><td>The text the game prints this turn</td></tr>
+            <tr><td>Action</td><td>What the agent does</td><td>Its thinking plus one text command</td></tr>
+            <tr><td>Reward</td><td>Feedback for one action</td><td>The number from section 8</td></tr>
+            <tr><td>Policy</td><td>The agent's way of choosing actions</td><td>The model itself. Training the LoRA changes the policy.</td></tr>
+            <tr><td>Episode or trajectory</td><td>One complete run</td><td>One game from start to end, as recorded</td></tr>
+            <tr><td>Return</td><td>Total reward for an episode</td><td>Sum of a game's turn rewards</td></tr>
+            <tr><td>Rollout</td><td>Generating an episode by running the policy</td><td>Letting the model play one game</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>One honest footnote: because the agent only sees part of the world, the textbook name is a <em>partially observable</em> MDP. This is exactly why memory will matter in a later phase.</p>
+    </section>
+
+    <section id="eval">
+      <h2><span class="n">11</span>How we will know it worked</h2>
+      <p>We measure the model on test games it has never trained on, before and after training, and compare.</p>
+      <ul>
+        <li><strong>Win rate.</strong> Out of 100 test games, how many did it finish?</li>
+        <li><strong>Average score.</strong> How far did it get, as a fraction of the maximum?</li>
+        <li><strong>Turns to win.</strong> When it wins, how efficiently?</li>
+        <li><strong>Invalid command rate.</strong> How often did it produce something unusable?</li>
+      </ul>
+      <p>The very first thing we do, before any training, is run the untouched model and write these four numbers down. That is the <strong>baseline</strong>. Without it we cannot claim anything improved.</p>
+      <p>And a fifth check that is not a number: read twenty recordings from before and twenty from after. Better reasoning should be visible in the thinking text, not only in the score.</p>
+    </section>
+
+    <section id="budget">
+      <h2><span class="n">12</span>Fitting it on a free T4</h2>
+      <p>Our compute is Kaggle's free GPUs (about 30 hours a week) with Colab's free tier for quick tests. Design everything for one 16&nbsp;GB T4.</p>
+      <p>Where the time goes may surprise you: it is mostly <em>playing</em>, not learning. Each training step first has to generate whole games, one model call per turn.</p>
+      <div class="key">Cost of one training step ≈ games in the batch × attempts per game × turns per game × words generated per turn.</div>
+      <p>So the levers we have are:</p>
+      <ul>
+        <li><strong>Short games first.</strong> A three-command quest costs a fraction of a ten-command one. The curriculum is a compute decision as much as a learning one.</li>
+        <li><strong>Small groups.</strong> Something like 4 to 8 attempts per game to begin with.</li>
+        <li><strong>Short thinking.</strong> Cap the model at roughly a hundred or so new tokens per turn.</li>
+        <li><strong>Trim history.</strong> Keep the prompt within about 2,000 tokens by summarising or dropping old turns.</li>
+        <li><strong>Save often.</strong> Kaggle sessions end after 12 hours, so checkpoint the LoRA and resume.</li>
+      </ul>
+      <p class="cap">These starting values are my estimates and need to be tested on the real hardware in the first week.</p>
+    </section>
+
+    <section id="later">
+      <h2><span class="n">13</span>What comes later</h2>
+      <p>The architecture page shows six mental states. Phase 1 trains only one of them, the core model. Here is how the rest connect to what you just read.</p>
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th>Mental state</th><th>Today</th><th>Later</th></tr></thead>
+          <tbody>
+            <tr><td>Core model</td><td>Trained with GRPO through its LoRA</td><td>Keeps being retrained as other parts arrive</td></tr>
+            <tr><td>Reward</td><td>The hand-written rules in section 8</td><td>Possibly learned</td></tr>
+            <tr><td>Goals</td><td>The quest text, pasted into the prompt</td><td>Sub-goals the agent sets itself</td></tr>
+            <tr><td>Memory</td><td>The history list in the loop in section 6</td><td>A store that lasts across games</td></tr>
+            <tr><td>World model</td><td>Nothing explicit</td><td>Predicting what the game will say next, to plan before acting</td></tr>
+            <tr><td>Emotion</td><td>Nothing</td><td>Undecided</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>Phases beyond the first are my proposal only. We agreed to discuss them when we get there.</p>
+    </section>
+
+    <section id="start">
+      <h2><span class="n">14</span>Where we start</h2>
+      <p>In order, each step small enough to finish and check before the next:</p>
+      <ol>
+        <li>Install TextWorld on Colab. Generate one tiny game and play it yourself by typing commands, so you feel what the model will face.</li>
+        <li>Write the loop from section 6 with a random player instead of the model. Confirm the recording file looks like section 7.</li>
+        <li>Swap in Qwen3.5-2B with no training. Play 100 easy test games. Write down the baseline numbers.</li>
+        <li>Read 20 of those recordings. Note how it fails. This tells us what the reward and prompt need.</li>
+        <li>Only then, write the trainer.</li>
+      </ol>
+    </section>
+
+    <section id="gloss">
+      <h2><span class="n">15</span>Glossary</h2>
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th>Word</th><th>Meaning</th></tr></thead>
+          <tbody>
+            <tr><td>Base model</td><td>The pretrained language model we start from. Ours is Qwen3.5-2B.</td></tr>
+            <tr><td>SFT</td><td>Supervised fine-tuning. Teaching by showing correct answers. Our project goes beyond this by learning from reward.</td></tr>
+            <tr><td>RL</td><td>Reinforcement learning. Learning by trying things and receiving rewards.</td></tr>
+            <tr><td>LoRA</td><td>A small set of extra weights attached to a frozen model. We train only these.</td></tr>
+            <tr><td>GRPO</td><td>The training method in section 9: play in groups, reward what beats the group average.</td></tr>
+            <tr><td>Critic</td><td>A second network that estimates how good a situation is. GRPO does not need one.</td></tr>
+            <tr><td>Curriculum</td><td>Starting with easy games and raising difficulty over time.</td></tr>
+            <tr><td>Seed</td><td>A number that makes a random process repeatable. Same seed, same game.</td></tr>
+            <tr><td>Token</td><td>A piece of a word. Models read and write in tokens, and compute cost scales with them.</td></tr>
+            <tr><td>Checkpoint</td><td>A saved copy of the LoRA at some point in training.</td></tr>
+            <tr><td>Baseline</td><td>The untrained model's results, used as the comparison point.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="cap">Companion page: <a href="https://claude.ai/artifact/LGAFzZv7f9PZb1i4aNpcpL">Foundation agent architecture</a>, with the decisions, roadmap and paper links.</p>
+    </section>
+  </main>
+</div>
+</body>
+</html>
