@@ -1,0 +1,33 @@
+# Model, LoRA and sampling settings (BUILD_PLAN §4 Phase 2).
+
+# VERIFY the exact Hub id on the model card before the first download.
+model_id: "Qwen/Qwen3.5-2B"
+
+# bfloat16 on the RTX 4090 (and any Ampere or newer GPU). The T4 has no bfloat16: use float16 there.
+# float32 is for CPU tests with the tiny model.
+dtype: bfloat16
+load_in_4bit: false        # true only if 16-bit does not fit (needs bitsandbytes)
+device: auto               # "auto" -> CUDA if available, else CPU; or "cuda", "cpu"
+
+# LoRA. Targets must be chosen from the printed module names
+# (python scripts/print_modules.py); do not copy names from tutorials.
+lora_r: 16
+lora_alpha: 32
+lora_dropout: 0.0          # 0: rollouts and training then see the same function
+lora_targets: null         # TODO(human): list of module-name suffixes, or "all-linear"
+
+# Sampling for rollouts. Temperature 1.0 and top_p 1.0 mean the sampler draws from the model's
+# own distribution, which is what the policy-gradient maths assumes (and what T2.3 checks).
+temperature: 1.0
+top_p: 1.0
+max_new_tokens: 256        # cap per turn (T2.5)
+
+# Open decision 2: how the model's built-in thinking mode maps onto our output format.
+# Default: free thinking in plain text, then the COMMAND: line, with the chat template's own
+# thinking mode off. Record the decision in DECISIONS.md.
+enable_thinking: false
+
+# Group size G for T2.6 (memory headroom). Plan: the largest G that passes, at least 4.
+group_size: 8
+
+seed: 0

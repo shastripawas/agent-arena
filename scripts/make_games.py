@@ -8,7 +8,7 @@ Usage
 Outputs
     data/games/level_<N>/<split>/seed_<seed>.z8        (plus .json and .ni)
     runs/phase0_games/level_<N>.json                    summary for the Phase 0 handoff:
-        seed ranges, games built vs skipped, seconds per built game, unwinnable seeds
+        seed ranges, games built vs skipped, seconds per built game, walkthrough-failed seeds
 
 Plumbing (mentor-written): all game logic lives in fagent.envs; this file only calls it.
 """
@@ -62,7 +62,7 @@ def main(argv: list[str] | None = None) -> int:
         "created": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "splits": {},
     }
-    any_unwinnable = False
+    any_failed = False
 
     for split in args.splits:
         seeds = seeds_for(level, split)
@@ -78,14 +78,14 @@ def main(argv: list[str] | None = None) -> int:
         timing = f"{per_game:.2f} s/game" if per_game is not None else "nothing to build"
         print(f"[{split}] built {built} in {elapsed:.1f} s ({timing})")
 
-        unwinnable: list[int] = []
+        walkthrough_failed: list[int] = []
         if not args.no_check:
             for seed, game in zip(seeds, paths):
                 if not walkthrough_wins(game, level.max_episode_steps):
-                    unwinnable.append(seed)
-            status = f"unwinnable seeds: {unwinnable}" if unwinnable else "all walkthroughs win"
+                    walkthrough_failed.append(seed)
+            status = f"walkthrough-failed seeds: {walkthrough_failed}" if walkthrough_failed else "all walkthroughs win"
             print(f"[{split}] walkthrough check: {status}")
-            any_unwinnable |= bool(unwinnable)
+            any_failed |= bool(walkthrough_failed)
 
         summary["splits"][split] = {
             "seed_start": seeds[0],
@@ -97,7 +97,7 @@ def main(argv: list[str] | None = None) -> int:
             "build_seconds": round(elapsed, 2),
             "seconds_per_built_game": round(per_game, 3) if per_game is not None else None,
             "walkthrough_checked": not args.no_check,
-            "unwinnable_seeds": unwinnable,
+            "walkthrough_failed_seeds": walkthrough_failed,
         }
 
     args.summary_dir.mkdir(parents=True, exist_ok=True)
@@ -115,13 +115,13 @@ def main(argv: list[str] | None = None) -> int:
                     now[key] = before[key]
             if not now["walkthrough_checked"] and before.get("walkthrough_checked"):
                 now["walkthrough_checked"] = True
-                now["unwinnable_seeds"] = before["unwinnable_seeds"]
+                now["walkthrough_failed_seeds"] = before["walkthrough_failed_seeds"]
         summary["splits"] = {**previous, **summary["splits"]}
     summary_path.write_text(json.dumps(summary, indent=2) + "\n")
     print(f"summary -> {summary_path}")
 
-    if any_unwinnable:
-        print("Some games are unwinnable: record these seeds in the handoff and exclude them.", file=sys.stderr)
+    if any_failed:
+        print("Some walkthroughs fail: record these seeds in the handoff and add them to exclude_seeds.", file=sys.stderr)
         return 1
     return 0
 

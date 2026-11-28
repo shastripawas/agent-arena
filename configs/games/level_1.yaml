@@ -18,3 +18,11 @@ splits:
   train: {start: 1000000, count: 200}
   val:   {start: 1100000, count: 50}
   test:  {start: 1200000, count: 100}
+
+# Seeds whose built-in walkthrough fails (from scripts/make_games.py, runs/phase0_games/level_1.json).
+# Excluded everywhere because the walkthrough is our reference solution (WalkthroughPolicy, SFT demos).
+# Recorded in DECISIONS.md.
+#   1000183 (train): "locker" vs "type X locker" name clash. The walkthrough's "take type X key from
+#                    locker" gets "Which do you mean ...?" and stalls. The game itself IS winnable
+#                    ("take type X key" works), so this is a broken walkthrough, not a broken game.
+exclude_seeds: [1000183]

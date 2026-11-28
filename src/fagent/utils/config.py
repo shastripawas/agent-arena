@@ -43,6 +43,9 @@ class LevelConfig:
     quest_length: int  # actions the quest needs (tw-make --quest-length)
     max_episode_steps: int  # turn cap per episode
     splits: dict[str, SeedRange]  # keys: exactly SPLITS
+    # Seeds whose built-in walkthrough fails (found by scripts/make_games.py). They stay part
+    # of their split's range but must never be played, trained on or evaluated.
+    exclude_seeds: frozenset[int] = frozenset()
 
 
 def _require_int(d: dict[str, Any], key: str, where: str, minimum: int) -> int:
@@ -70,6 +73,11 @@ def level_from_dict(d: dict[str, Any], where: str = "level config") -> LevelConf
         )
         for name in SPLITS
     }
+    raw_exclude = d.get("exclude_seeds") or []
+    if not isinstance(raw_exclude, list) or not all(
+        isinstance(s, int) and not isinstance(s, bool) for s in raw_exclude
+    ):
+        raise TypeError(f"{where}: 'exclude_seeds' must be a list of ints")
     return LevelConfig(
         level=_require_int(d, "level", where, 1),
         world_size=_require_int(d, "world_size", where, 0),
@@ -77,6 +85,7 @@ def level_from_dict(d: dict[str, Any], where: str = "level config") -> LevelConf
         quest_length=_require_int(d, "quest_length", where, 1),
         max_episode_steps=_require_int(d, "max_episode_steps", where, 1),
         splits=splits,
+        exclude_seeds=frozenset(raw_exclude),
     )
 
 
@@ -99,3 +108,137 @@ def list_levels(root: Path | None = None) -> list[int]:
         if suffix.isdigit():
             levels.append(int(suffix))
     return sorted(levels)
+
+
+@dataclass(frozen=True)
+class PromptConfig:
+    """Prompt settings, as written in `configs/prompt.yaml`."""
+
+    system: str  # fixed instructions
+    output_format: str  # how the reply must end (the COMMAND: line)
+    show_admissible: bool  # list the currently valid commands in the prompt
+    history_budget: int  # max size of the rendered history (units of the count_tokens function)
+    invalid_feedback: str  # observation shown after an output with no command
+    invalid_command_label: str  # stands in for the command in history after such an output
+
+
+@dataclass(frozen=True)
+class EvalConfig:
+    """Evaluation settings, as written in `configs/eval.yaml`."""
+
+    bootstrap_samples: int
+    alpha: float
+    bootstrap_seed: int
+    random_policy_seed: int
+
+
+def _require_str(d: dict[str, Any], key: str, where: str) -> str:
+    if not isinstance(d.get(key), str):
+        raise TypeError(f"{where}: '{key}' must be a string")
+    return d[key]
+
+
+def _require_bool(d: dict[str, Any], key: str, where: str) -> bool:
+    if not isinstance(d.get(key), bool):
+        raise TypeError(f"{where}: '{key}' must be true or false")
+    return d[key]
+
+
+def load_prompt(root: Path | None = None) -> PromptConfig:
+    """Load `configs/prompt.yaml`."""
+    path = (root or config_dir()) / "prompt.yaml"
+    with open(path, encoding="utf-8") as f:
+        d = yaml.safe_load(f)
+    w = str(path)
+    return PromptConfig(
+        system=_require_str(d, "system", w).strip(),
+        output_format=_require_str(d, "output_format", w).strip(),
+        show_admissible=_require_bool(d, "show_admissible", w),
+        history_budget=_require_int(d, "history_budget", w, 0),
+        invalid_feedback=_require_str(d, "invalid_feedback", w).strip(),
+        invalid_command_label=_require_str(d, "invalid_command_label", w).strip(),
+    )
+
+
+def load_eval(root: Path | None = None) -> EvalConfig:
+    """Load `configs/eval.yaml`."""
+    path = (root or config_dir()) / "eval.yaml"
+    with open(path, encoding="utf-8") as f:
+        d = yaml.safe_load(f)
+    w = str(path)
+    alpha = d.get("alpha")
+    if not isinstance(alpha, float) or not 0.0 < alpha < 1.0:
+        raise ValueError(f"{w}: 'alpha' must be a float in (0, 1)")
+    return EvalConfig(
+        bootstrap_samples=_require_int(d, "bootstrap_samples", w, 1),
+        alpha=alpha,
+        bootstrap_seed=_require_int(d, "bootstrap_seed", w, 0),
+        random_policy_seed=_require_int(d, "random_policy_seed", w, 0),
+    )
+
+
+@dataclass(frozen=True)
+class ModelConfig:
+    """Model, LoRA and sampling settings, as written in `configs/model.yaml`."""
+
+    model_id: str  # Hub id or local directory
+    dtype: str  # "bfloat16" | "float16" | "float32"
+    load_in_4bit: bool
+    device: str  # "auto" | "cuda" | "cpu"
+    lora_r: int
+    lora_alpha: int
+    lora_dropout: float
+    lora_targets: tuple[str, ...] | str | None  # module-name suffixes, "all-linear", or None (unset)
+    temperature: float
+    top_p: float
+    max_new_tokens: int
+    enable_thinking: bool
+    group_size: int
+    seed: int
+
+
+DTYPES = ("bfloat16", "float16", "float32")
+
+
+def model_from_dict(d: dict[str, Any], where: str = "model config") -> ModelConfig:
+    """Build a ModelConfig from a parsed YAML mapping, checking keys and types."""
+    dtype = _require_str(d, "dtype", where)
+    if dtype not in DTYPES:
+        raise ValueError(f"{where}: dtype must be one of {DTYPES}, got {dtype!r}")
+    device = _require_str(d, "device", where)
+    if device not in ("auto", "cuda", "cpu"):
+        raise ValueError(f"{where}: device must be auto, cuda or cpu")
+    targets = d.get("lora_targets")
+    if isinstance(targets, list):
+        if not targets or not all(isinstance(x, str) and x for x in targets):
+            raise TypeError(f"{where}: lora_targets must be a non-empty list of strings")
+        targets = tuple(targets)
+    elif not (targets is None or targets == "all-linear"):
+        raise TypeError(f"{where}: lora_targets must be a list of names, \"all-linear\", or null")
+    floats = {}
+    for key, lo, hi in (("lora_dropout", 0.0, 1.0), ("temperature", 0.0, 10.0), ("top_p", 0.0, 1.0)):
+        v = d.get(key)
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not lo <= v <= hi:
+            raise ValueError(f"{where}: '{key}' must be a number in [{lo}, {hi}]")
+        floats[key] = float(v)
+    return ModelConfig(
+        model_id=_require_str(d, "model_id", where),
+        dtype=dtype,
+        load_in_4bit=_require_bool(d, "load_in_4bit", where),
+        device=device,
+        lora_r=_require_int(d, "lora_r", where, 1),
+        lora_alpha=_require_int(d, "lora_alpha", where, 1),
+        lora_targets=targets,
+        max_new_tokens=_require_int(d, "max_new_tokens", where, 1),
+        enable_thinking=_require_bool(d, "enable_thinking", where),
+        group_size=_require_int(d, "group_size", where, 1),
+        seed=_require_int(d, "seed", where, 0),
+        **floats,
+    )
+
+
+def load_model_config(root: Path | None = None) -> ModelConfig:
+    """Load `configs/model.yaml`."""
+    path = (root or config_dir()) / "model.yaml"
+    with open(path, encoding="utf-8") as f:
+        return model_from_dict(yaml.safe_load(f), where=str(path))

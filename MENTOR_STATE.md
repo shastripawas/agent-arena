@@ -2,10 +2,10 @@
 
 Mode: standard
 Tests written by: mentor
-Understanding-then-implement mode: Phase 0 (named by the human, 2026-11-27). Human explains → mentor grades correct / partially correct / incorrect with a hint → once correct, mentor implements (`# MENTOR-WRITTEN (understanding mode)`), runs tests, logs a one-liner in PROGRESSION.md.
+Understanding-then-implement mode: Phase 0, Phase 1 (named by the human, 2026-11-27). Phase 2: NORMAL mode (human writes, hint ladder), 2026-11-28. Human explains → mentor grades correct / partially correct / incorrect with a hint → once correct, mentor implements (`# MENTOR-WRITTEN (understanding mode)`), runs tests, logs a one-liner in PROGRESSION.md.
 Plan file: docs/BUILD_PLAN.md (kept in docs/ by choice, 2026-11-22)
 Environment: conda env `fagent` (Python 3.11.18, TextWorld 1.7.0); the human manages it
-Current phase: 0 — all 23 unit tests passing (2026-11-27); acceptance + handoff remaining
+Current phase: 2 — scaffolding 2026-11-28. Phase 1 closed 2026-11-28 (handoffs/phase_1.md). Phase 0 closed 2026-11-27 (handoffs/phase_0.md; Kaggle T0.1 deferred, approved)
 
 ## Functions
 
@@ -16,6 +16,42 @@ Current phase: 0 — all 23 unit tests passing (2026-11-27); acceptance + handof
 - TextWorldEnv.step — implemented (understanding mode), tests passing
 - TextWorldEnv.close — implemented (understanding mode)
 - build_split — implemented (understanding mode), tests passing
+
+## Phase 2 functions (normal mode: human writes)
+
+- load_model_and_tokenizer — stub
+- attach_lora — stub
+- trainable_report — stub
+- action_logprobs — stub   (T2.3: most important test in the project)
+- LLMPolicy.__init__ / encode_prompt / act — stub  (in agent/llm_policy.py: new file, since policies.py exists)
+- transcript_logprobs — stub
+Tests: tests/phase2_model (tiny local Qwen2-style model, CPU) + gpu tests (T2.1 real model, T2.6). NOT YET VALIDATED: waiting for torch/transformers/peft in the env.
+
+## Open decisions due in Phase 2
+
+- Decision 2: thinking mode vs output format (default: template thinking off, free thinking + COMMAND: line).
+- LoRA targets (from scripts/print_modules.py), recorded in configs/model.yaml and DECISIONS.md.
+- history_budget switches from words to tokens: re-tune configs/prompt.yaml.
+- Observation clutter (banner, status line): clean or keep?
+- Design issue for Phase 4: our prompts put the history inside one user message, so turn k+1's prompt is NOT
+  turn k's prompt + action. The single-pass trick (T2.4 / TG §12) needs prefix-consistent prompts (a multi-turn
+  chat transcript). transcript_logprobs is tested generically; using it in training needs a prompt-format
+  decision before Phase 4.
+
+## Phase 1 functions
+
+- game_paths — implemented (understanding mode, gaps filled), tests passing
+- parse_command — implemented (understanding mode, gaps filled), tests passing
+- History.add / History.render — implemented (understanding mode), tests passing
+- build_prompt — implemented (understanding mode), tests passing
+- RandomPolicy (__init__, act) / WalkthroughPolicy.act — implemented (understanding mode, gaps filled), tests passing
+- validate — implemented (understanding mode, gaps filled), tests passing
+- write_episode / read_episodes — implemented (understanding mode, gaps filled), tests passing
+- play_episode / play_group — implemented (understanding mode, gaps filled), tests passing
+- summarise / bootstrap_ci — implemented (understanding mode, explanation skipped), tests passing
+- Acceptance A1.1 — done 2026-11-27: win rate 0.27 [0.19, 0.36], runs/random_baseline/metrics.json
+
+Tests: tests/phase1_loop (73 fast + T1.6 slow). Validated through the mentor's understanding-mode implementation (no separate reference).
 
 ## Phase 0 tests (validated against a throwaway reference, then deleted)
 
@@ -28,7 +64,7 @@ Slow (`pytest -m slow`): T0.6 (20 games, about 1 min).
 
 ## Notes for later phases
 
-- At level 1, TextWorld reports max_score = 1 (score only on a win). Relevant to the Phase 3 reward (sparse) and the Phase 3 zero-variance check.
+- At level 1, max_score is 1 for 93/100 test games and 2 for 7 (one intermediate point). Reward is mostly, not always, sparse. Relevant to the Phase 3 reward (sparse) and the Phase 3 zero-variance check.
 
 ## Overrides
 

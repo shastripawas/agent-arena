@@ -5,4 +5,10 @@ Dated log of every decision and who approved it. Open decisions are listed in do
 | Date | Decision | Approved by | Notes |
 |---|---|---|---|
 | 2026-11-22 | BUILD_PLAN.md stays at `docs/BUILD_PLAN.md`, not the repo root | human | Deviation from the layout in BUILD_PLAN.md §2 |
-| 2026-11-22 | Level 1 = 2 rooms, 3 objects, quest length 4, max 50 steps (proposed in `configs/games/level_1.yaml`) | pending | Simplest setting from the practitioner's guide; confirm at the Phase 0 handoff |
+| 2026-11-22 | Level 1 = 2 rooms, 3 objects, quest length 4, max 50 steps (proposed in `configs/games/level_1.yaml`) | human (2026-11-27) | Simplest setting from the practitioner's guide; confirm at the Phase 0 handoff |
+| 2026-11-27 | Level-1 seed ranges: train 1000000–1000199 (200), val 1100000–1100049 (50), test 1200000–1200099 (100) | human (2026-11-27) | From `configs/games/level_1.yaml`; all 350 games generated |
+| 2026-11-27 | Exclude train seed 1000183 via `exclude_seeds` in the level config. Its walkthrough fails ("locker" / "type X locker" name clash); the game itself is winnable with other wording | human (2026-11-27) | Walkthrough is the reference for WalkthroughPolicy (T1.6) and SFT demos; 199 usable train games |
+| 2026-11-27 | T0.1 on Kaggle/Colab deferred; `requirements.lock` taken from the local `fagent` env (Python 3.11.18), to be re-checked on Kaggle before the first Kaggle run | human (2026-11-27) | Speed-up while the RTX 4090 workstation is available (3 days from 2026-11-27) |
+| 2026-11-28 | Open decision 1: show admissible ("valid") commands in the prompt at level 1 (`show_admissible: true`); revisit at higher levels | human | Plan default |
+| 2026-11-28 | Record schema frozen at SCHEMA_VERSION 1 (`src/fagent/rollout/schema.py`); `reward` field present as null until Phase 3. Any change needs a version bump and a migration note | human | Phase 1 handoff rule |
+| 2026-11-28 | Phase 2 in normal mode (human writes function bodies; mentor scaffolds, coaches, reviews) | human | |

@@ -1,0 +1,22 @@
+# Prompt settings for every policy (BUILD_PLAN §4 Phase 1). Text here, never in code.
+
+# Fixed instructions: first in the prompt, identical on every turn.
+system: |
+  You are playing a text adventure game. Each turn you read what the game says and type one command.
+  Commands are short imperative phrases such as "go north", "take key", "open chest",
+  "unlock door with key", "put apple on table", "look", "inventory".
+
+output_format: |
+  First think briefly about what to do next. Then end your reply with exactly one line of the form
+  COMMAND: <the command to type>
+
+# Open decision 1, approved default: show the valid commands at level 1, hide at higher levels.
+show_admissible: true
+
+# Words of past turns kept in the prompt (Phase 1 counts words; Phase 2 switches to tokens).
+# The oldest turns are dropped first when over budget.
+history_budget: 400
+
+# What the agent is told, and what goes into the history, when its output had no COMMAND: line.
+invalid_feedback: "Your last reply had no line starting with COMMAND:, so nothing was sent to the game. That turn was used up."
+invalid_command_label: "(no command)"

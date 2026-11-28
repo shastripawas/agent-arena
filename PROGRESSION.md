@@ -19,3 +19,20 @@ understanding of a function is graded correct and the function is implemented.
 - `envs.textworld_env.INFO_KEYS`: the six extra infos requested from TextWorld (objective, admissible_commands, max_score, won, lost, policy_commands).
 - `envs.generate.build_split`: builds every game of one split (seeds from `seeds_for`) into `out_dir`, skipping seeds whose `.z8` already exists; returns all the split's paths in seed order. Import it to generate a whole split, e.g. `data/games/level_1/train`.
 - `scripts/make_games.py`: CLI that generates a level's splits with `build_split` into `data/games/level_N/<split>/`, checks every walkthrough wins, and writes timings + unwinnable seeds to `runs/phase0_games/level_N.json` for the handoff.
+
+## Phase 1: loop and recorder (understanding-then-implement mode)
+
+- `agent.history.History`: append-only list of (command, observation) for one episode; `add()` records a turn, `render(budget, count_tokens)` returns the newest whole turns that fit plus a `truncated` flag. Import it in the runner to give the prompt its memory.
+- `agent.history.count_words`: Phase 1 size measure (words); swapped for a tokenizer count in Phase 2.
+- `agent.prompt.build_prompt`: turns goal + history + newest observation (+ valid commands if `show_admissible`) into [system, user] chat messages, text from `configs/prompt.yaml`. Import it wherever a policy needs its input (runner, demo engine).
+- `eval.metrics.summarise`: win rate, mean normalised score, mean turns on wins, turn-weighted invalid rate from episode summaries. Import for every results table.
+- `eval.metrics.bootstrap_ci`: percentile bootstrap interval of a mean (seeded, own RNG). Import to put 95% intervals on any metric.
+- `agent.parser.parse_command`: pulls the command from the last line starting with `COMMAND:` (any case, at line start); None if absent/empty. Import wherever model text must become a game command (runner, demo).
+- `agent.policies.PolicyOutput` / `Policy`: the policy interface (`reset()`, `act(messages, step) -> PolicyOutput(text, token_ids, logprobs)`). Subclass it for new policies (LLMPolicy in Phase 2).
+- `agent.policies.RandomPolicy`: seeded uniform choice over the valid commands; the random floor.
+- `agent.policies.WalkthroughPolicy`: plays the first command of TextWorld's plan from the current state; the "perfect play" check.
+- `rollout.schema.TurnRecord` / `EpisodeRecord` / `validate` / `SchemaError` / `SCHEMA_VERSION`: the frozen record format and its checker. Import to build or inspect recordings.
+- `rollout.recorder.write_episode` / `read_episodes`: append an episode to a JSONL file (turn lines + summary line) and read them back, validated. Import to save or load any trajectories.
+- `rollout.runner.RolloutConfig` / `play_episode` / `play_group` / `episode_id`: the game loop; one episode, or G rollouts of one game. Import for evaluation, baselines and (Phase 4) training rollouts.
+- `envs.games.game_paths`: (seed, path) of every playable game in a split, excluded seeds removed, missing files an error. Import whenever you need "the games of this split".
+- `scripts/run_eval.py`: CLI that plays a policy on a split, writes `data/trajectories/<run_id>/episodes.jsonl` and `runs/<run_id>/{metrics,config}.json` with 95% intervals.
