@@ -38,7 +38,8 @@ def main(argv: list[str] | None = None) -> int:
         for name, module in model.named_modules():
             if name:
                 print(f"{name:70s} {type(module).__name__}")
-        return 0
+        print("I returned")
+        #return 0
 
     suffixes: Counter[str] = Counter()
     shapes: dict[str, set[tuple[int, int]]] = {}

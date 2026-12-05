@@ -29,7 +29,11 @@ class LLMPolicy(Policy):
         Tests: T2.3, T2.5
         Stuck? Ask the mentor: "stuck LLMPolicy". Resources: HF-CHAT
         """
-        raise NotImplementedError("Phase 2: LLMPolicy.__init__")
+        # MENTOR-WRITTEN (understanding mode)
+        self.model = model  # a reference only: the model is not modified here
+        self.tokenizer = tokenizer
+        self.cfg = cfg
+        torch.manual_seed(cfg.seed)
 
     def encode_prompt(self, messages: list[dict[str, str]]) -> torch.Tensor:
         """Turn chat messages into the exact token ids the model is given.
@@ -43,7 +47,18 @@ class LLMPolicy(Policy):
         Tests: T2.3
         Stuck? Ask the mentor: "stuck encode_prompt". Resources: HF-CHAT, UNSLOTH-QWEN35
         """
-        raise NotImplementedError("Phase 2: LLMPolicy.encode_prompt")
+        # MENTOR-WRITTEN (understanding mode)
+        # The chat template wraps each message in the model's role markers; add_generation_prompt
+        # appends "<|im_start|>assistant" so the model starts the assistant turn. enable_thinking
+        # is a template option (Qwen's template uses it; templates without it ignore it).
+        ids = self.tokenizer.apply_chat_template(
+            messages,
+            add_generation_prompt=True,
+            enable_thinking=self.cfg.enable_thinking,
+            tokenize=True,
+            return_dict=False,
+        )
+        return torch.tensor(ids, dtype=torch.long)
 
     def act(self, messages: list[dict[str, str]], step: StepResult) -> PolicyOutput:
         """Sample one reply.
@@ -66,4 +81,27 @@ class LLMPolicy(Policy):
         Tests: T2.3, T2.5, test_llm_policy_output_consistent
         Stuck? Ask the mentor: "stuck LLMPolicy.act". Resources: HF-GEN-SCORES, HF-CHAT
         """
-        raise NotImplementedError("Phase 2: LLMPolicy.act")
+        # MENTOR-WRITTEN (understanding mode)
+        device = next(self.model.parameters()).device
+        prompt = self.encode_prompt(messages).to(device).unsqueeze(0)  # [1, P]
+        with torch.no_grad():  # sampling only; training re-scores with gradients via action_logprobs
+            out = self.model.generate(
+                prompt,
+                attention_mask=torch.ones_like(prompt),
+                do_sample=True,
+                temperature=self.cfg.temperature,
+                top_p=self.cfg.top_p,
+                top_k=0,  # disable HF's default top-k so we sample from the full distribution
+                max_new_tokens=self.cfg.max_new_tokens,
+                output_logits=True,  # RAW logits per step (not the filtered/renormalised scores)
+                return_dict_in_generate=True,
+                pad_token_id=self.tokenizer.pad_token_id,
+            )
+        # generate returns prompt + reply: keep the reply only (includes <eos> if one was produced)
+        new_ids = out.sequences[0, prompt.shape[1]:].tolist()
+        logprobs: list[float] = []
+        for tok, step_logits in zip(new_ids, out.logits):  # one [1, V] tensor per generated token
+            logprobs.append(float(torch.log_softmax(step_logits[0].float(), dim=-1)[tok]))
+        token_ids = new_ids[: len(logprobs)]
+        text = self.tokenizer.decode(token_ids, skip_special_tokens=True)
+        return PolicyOutput(text=text, token_ids=token_ids, logprobs=logprobs)

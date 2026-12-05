@@ -138,3 +138,38 @@ def test_transcript_bad_spans(lora_model, spans):
     model, _ = lora_model
     with pytest.raises(ValueError):
         transcript_logprobs(model, torch.arange(4, 44), spans)
+
+
+def test_action_logprobs_one_token_distribution(lora_model):
+    """Scoring every possible one-token action must give a probability distribution.
+
+    Under the correct computation all candidates are scored from the SAME prediction (the one
+    made at the last prompt position), so exp(score) over the whole vocabulary sums to 1.
+    If a candidate's score could see the candidate itself, the candidates are scored from
+    different predictions and the sum is not 1.
+    """
+    model, tok = lora_model
+    prompt = torch.tensor(tok("Goal: open the fridge . Now:").input_ids)
+    vocab = model.get_output_embeddings().weight.shape[0]
+    with torch.no_grad():
+        scores = torch.stack([action_logprobs(model, prompt, torch.tensor([t]))[0] for t in range(vocab)])
+    assert float(scores.exp().sum()) == pytest.approx(1.0, abs=1e-4)
+
+
+def test_action_logprobs_finite_for_unlikely_tokens(lora_model):
+    """A very unlikely token still gets a finite (very negative) log-probability, not -inf.
+
+    The output layer is scaled up so the least likely token's probability is below the
+    smallest positive float32 (about 1e-45): its probability rounds to 0, its log-probability
+    does not.
+    """
+    model, tok = lora_model
+    with torch.no_grad():
+        model.get_output_embeddings().weight.mul_(500.0)
+    prompt = torch.tensor(tok("Goal: open the fridge . Now:").input_ids)
+    with torch.no_grad():
+        last = model(prompt[None]).logits[0, -1]
+        worst = int(last.argmin())
+        assert float(last.max() - last.min()) > 150, "test setup: logit gap too small to underflow"
+        lp = action_logprobs(model, prompt, torch.tensor([worst]))
+    assert torch.isfinite(lp).all() and float(lp[0]) < -150

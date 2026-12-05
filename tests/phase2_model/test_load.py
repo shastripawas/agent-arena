@@ -22,6 +22,10 @@ def test_load_tiny(tiny_cfg):
     assert all(not p.requires_grad for p in model.parameters()), "base must be frozen"
     assert not model.training, "model must be in eval mode"
     assert tok.pad_token is not None
+    # The tiny tokenizer has no pad token, so the contract says: use its end-of-sequence token.
+    # Checking the id (not just the string) catches a pad string that is not in the vocabulary
+    # (it would silently map to <unk>).
+    assert tok.pad_token_id == tok.eos_token_id
     assert tok.padding_side == "left"
     assert next(model.parameters()).dtype == torch.float32
 
@@ -65,21 +69,3 @@ def test_adapter_is_identity_at_init(tiny_cfg):
         lora_logits = model(ids).logits
     assert torch.allclose(base_logits, lora_logits, atol=1e-6)
 
-
-@pytest.mark.gpu
-def test_base_frozen_real_model():
-    """T2.1 (real model): trainable share below 2% with the configured adapter."""
-    if not torch.cuda.is_available():
-        pytest.skip("needs a CUDA GPU")
-    from fagent.utils.config import load_model_config
-
-    cfg = load_model_config()
-    if cfg.lora_targets is None:
-        pytest.skip("set lora_targets in configs/model.yaml first")
-    model, _ = load_model_and_tokenizer(cfg)
-    model = attach_lora(model, cfg)
-    r = trainable_report(model)
-    print(f"\ntrainable {r['trainable']:,} of {r['total']:,} ({r['percent']:.3f}%)")
-    assert 0 < r["percent"] < 2.0
-    for name, p in model.named_parameters():
-        assert p.requires_grad == ("lora_" in name), name

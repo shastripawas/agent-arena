@@ -2,7 +2,7 @@
 
 Mode: standard
 Tests written by: mentor
-Understanding-then-implement mode: Phase 0, Phase 1 (named by the human, 2026-11-27). Phase 2: NORMAL mode (human writes, hint ladder), 2026-11-28. Human explains → mentor grades correct / partially correct / incorrect with a hint → once correct, mentor implements (`# MENTOR-WRITTEN (understanding mode)`), runs tests, logs a one-liner in PROGRESSION.md.
+Understanding-then-implement mode: Phase 0, Phase 1 (named by the human, 2026-11-27). Phase 2: NORMAL mode (human writes, hint ladder), 2026-11-28; switched to understanding mode for the rest of Phase 2 (LLMPolicy, transcript_logprobs, open load.py items), 2026-12-05. Human explains → mentor grades correct / partially correct / incorrect with a hint → once correct, mentor implements (`# MENTOR-WRITTEN (understanding mode)`), runs tests, logs a one-liner in PROGRESSION.md.
 Plan file: docs/BUILD_PLAN.md (kept in docs/ by choice, 2026-11-22)
 Environment: conda env `fagent` (Python 3.11.18, TextWorld 1.7.0); the human manages it
 Current phase: 2 — scaffolding 2026-11-28. Phase 1 closed 2026-11-28 (handoffs/phase_1.md). Phase 0 closed 2026-11-27 (handoffs/phase_0.md; Kaggle T0.1 deferred, approved)
@@ -68,7 +68,7 @@ Slow (`pytest -m slow`): T0.6 (20 games, about 1 min).
 
 ## Overrides
 
-(none)
+- action_logprobs — 2026-12-05 (human's structure kept; fixed batch dim, no_grad, gather shape, device, float32 log-softmax). Rewrite later.
 
 ## Resource gaps
 

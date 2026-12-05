@@ -1,6 +1,9 @@
 """Tiny random model + tokenizer for CPU tests (no download).
 
-Architecture: Qwen2-style, 2 layers, hidden 32, 4 query heads, 2 key/value heads (head dim 8).
+Architecture: Granite (a Llama-style decoder), 2 layers, hidden 32, 4 query heads, 2 key/value
+heads (head dim 8). Granite rather than Qwen2 because transformers 5 loads any `qwen2` directory
+with Qwen2Tokenizer, which mangles this word-level test tokenizer; Granite falls back to the
+generic tokenizer saved in tokenizer.json.
 So q_proj maps 32 -> 32 and v_proj maps 32 -> 16, which the LoRA parameter counts in
 test_load.py are computed from by hand.
 """
@@ -51,15 +54,15 @@ def _build_tokenizer():
 
 def _build_model(vocab_size: int, eos_id: int):
     import torch
-    from transformers import Qwen2Config, Qwen2ForCausalLM
+    from transformers import GraniteConfig, GraniteForCausalLM
 
     torch.manual_seed(0)
-    cfg = Qwen2Config(
+    cfg = GraniteConfig(
         vocab_size=vocab_size, hidden_size=32, intermediate_size=64, num_hidden_layers=2,
         num_attention_heads=4, num_key_value_heads=2, max_position_embeddings=1024,
         tie_word_embeddings=False, eos_token_id=eos_id, bos_token_id=None, pad_token_id=None,
     )
-    return Qwen2ForCausalLM(cfg)
+    return GraniteForCausalLM(cfg)
 
 
 @pytest.fixture(scope="session")

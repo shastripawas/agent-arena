@@ -12,3 +12,4 @@ Dated log of every decision and who approved it. Open decisions are listed in do
 | 2026-11-28 | Open decision 1: show admissible ("valid") commands in the prompt at level 1 (`show_admissible: true`); revisit at higher levels | human | Plan default |
 | 2026-11-28 | Record schema frozen at SCHEMA_VERSION 1 (`src/fagent/rollout/schema.py`); `reward` field present as null until Phase 3. Any change needs a version bump and a migration note | human | Phase 1 handoff rule |
 | 2026-11-28 | Phase 2 in normal mode (human writes function bodies; mentor scaffolds, coaches, reviews) | human | |
+| 2026-12-05 | Rest of Phase 2 in understanding mode (human explains, mentor grades, then implements) | human | Applies to LLMPolicy, transcript_logprobs and the open load.py items |

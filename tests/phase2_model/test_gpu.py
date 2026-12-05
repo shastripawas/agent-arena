@@ -1,4 +1,4 @@
-"""T2.6: memory headroom on the real model (GPU only)."""
+"""T2.1 (real model) and T2.6 (memory headroom): GPU only, real Qwen3.5 model."""
 
 import pytest
 
@@ -54,3 +54,22 @@ def test_memory_headroom(level1, game_cache):
         f"device total {torch.cuda.get_device_properties(0).total_memory / gib:.1f} GiB"
     )
     assert any(p.grad is not None for n, p in model.named_parameters() if "lora_" in n)
+
+
+def test_base_frozen_real_model():
+    """T2.1 (real model): trainable share below 2% with the configured adapter."""
+    if not torch.cuda.is_available():
+        pytest.skip("needs a CUDA GPU")
+    from fagent.model.load import attach_lora, load_model_and_tokenizer, trainable_report
+    from fagent.utils.config import load_model_config
+
+    cfg = load_model_config()
+    if cfg.lora_targets is None:
+        pytest.skip("set lora_targets in configs/model.yaml first")
+    model, _ = load_model_and_tokenizer(cfg)
+    model = attach_lora(model, cfg)
+    r = trainable_report(model)
+    print(f"\ntrainable {r['trainable']:,} of {r['total']:,} ({r['percent']:.3f}%)")
+    assert 0 < r["percent"] < 2.0
+    for name, p in model.named_parameters():
+        assert p.requires_grad == ("lora_" in name), name
