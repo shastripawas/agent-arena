@@ -7,6 +7,12 @@ world_size: 2          # rooms             (tw-make --world-size)
 nb_objects: 3          # minimum objects   (tw-make --nb-objects)
 quest_length: 4        # actions to win    (tw-make --quest-length)
 
+# Goal text names only the last action of the quest (tw-make --only-last-action), e.g.
+# "Please unlock the TextWorld safe." instead of every step in order. The full text gave the
+# walkthrough away: the untrained LLM won 0.95 of test games by following it. Same worlds and
+# walkthroughs either way; only the objective changes. DECISIONS.md 2026-12-05.
+only_last_action: true
+
 # Turn cap per episode. 50 is TextWorld's gym default. Open decision 6 (Phase 4)
 # may lower it to about twice the shortest solution length.
 max_episode_steps: 50

@@ -46,6 +46,9 @@ class LevelConfig:
     # Seeds whose built-in walkthrough fails (found by scripts/make_games.py). They stay part
     # of their split's range but must never be played, trained on or evaluated.
     exclude_seeds: frozenset[int] = frozenset()
+    # tw-make --only-last-action: the goal text names only the quest's final action instead of
+    # spelling out every step (the full text gives the walkthrough away; DECISIONS.md 2026-12-05).
+    only_last_action: bool = False
 
 
 def _require_int(d: dict[str, Any], key: str, where: str, minimum: int) -> int:
@@ -78,6 +81,9 @@ def level_from_dict(d: dict[str, Any], where: str = "level config") -> LevelConf
         isinstance(s, int) and not isinstance(s, bool) for s in raw_exclude
     ):
         raise TypeError(f"{where}: 'exclude_seeds' must be a list of ints")
+    only_last_action = d.get("only_last_action", False)
+    if not isinstance(only_last_action, bool):
+        raise TypeError(f"{where}: 'only_last_action' must be true or false")
     return LevelConfig(
         level=_require_int(d, "level", where, 1),
         world_size=_require_int(d, "world_size", where, 0),
@@ -86,6 +92,7 @@ def level_from_dict(d: dict[str, Any], where: str = "level config") -> LevelConf
         max_episode_steps=_require_int(d, "max_episode_steps", where, 1),
         splits=splits,
         exclude_seeds=frozenset(raw_exclude),
+        only_last_action=only_last_action,
     )
 
 

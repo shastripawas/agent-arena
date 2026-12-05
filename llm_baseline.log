@@ -1,0 +1,10 @@
+Traceback (most recent call last):
+  File "/cs/student/msc_ml/2026/pshastri/agent-arena/scripts/run_eval.py", line 142, in <module>
+    sys.exit(main())
+             ^^^^^^
+  File "/cs/student/msc_ml/2026/pshastri/agent-arena/scripts/run_eval.py", line 80, in main
+    games = game_paths(level, args.split, args.games_root)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/cs/student/msc_ml/2026/pshastri/agent-arena/src/fagent/envs/games.py", line 52, in game_paths
+    raise FileNotFoundError(
+FileNotFoundError: 100 game file(s) missing for level 1 'test', first: data/games/level_1/test/seed_1200000.z8. Run: python scripts/make_games.py --level 1 --splits test

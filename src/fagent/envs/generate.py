@@ -22,7 +22,8 @@ def build_game(level: LevelConfig, seed: int, out_dir: Path) -> Path:
     - Writes the game to `out_dir / f"seed_{seed}.z8"` and returns that path.
       Creates `out_dir` (and parents) if it does not exist. tw-make also writes
       `.json` and `.ni` files next to the `.z8`; leave them there.
-    - World size, number of objects and quest length are taken from `level`.
+    - World size, number of objects, quest length and only_last_action (goal text) are taken
+      from `level`.
       Nothing about difficulty is hard-coded.
     - The same (level, seed) gives the same game every time, in any directory.
     - If a file for this seed already exists, it is rebuilt (overwritten), not skipped.
@@ -62,6 +63,8 @@ def build_game(level: LevelConfig, seed: int, out_dir: Path) -> Path:
         "--force",  # overwrite the .json/.ni companions if present
         "--silent",
     ]
+    if level.only_last_action:  # goal names only the final action (same world, same walkthrough)
+        cmd.append("--only-last-action")
     result = subprocess.run(cmd, capture_output=True, text=True)
 
     # tw-make is a separate program: its exit code is the only reliable failure signal.

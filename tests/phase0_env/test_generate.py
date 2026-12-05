@@ -75,3 +75,17 @@ def test_build_split_skips_existing(level1, tmp_path):
     assert third == paths
     assert paths[1].is_file()
     assert paths[0].stat().st_mtime_ns == mtimes[0]
+
+
+def test_only_last_action_changes_goal_only(level1, tmp_path):
+    """only_last_action: same world and walkthrough, but the goal no longer lists the steps."""
+    seed = level1.splits["test"].start
+    full = build_game(replace(level1, only_last_action=False), seed, tmp_path / "full")
+    last = build_game(replace(level1, only_last_action=True), seed, tmp_path / "last")
+    obs_f, goal_f, walk_f = _opening(full, level1.max_episode_steps)
+    obs_l, goal_l, walk_l = _opening(last, level1.max_episode_steps)
+    assert walk_f == walk_l and obs_f.replace(goal_f, "") == obs_l.replace(goal_l, "")
+    assert goal_f != goal_l
+    # Checked by the mentor for this seed: the full goal mentions the first step ("cabinet"),
+    # the last-action goal only the final one (unlock the safe).
+    assert "cabinet" in goal_f and "cabinet" not in goal_l and "safe" in goal_l
