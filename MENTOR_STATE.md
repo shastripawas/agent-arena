@@ -5,7 +5,7 @@ Tests written by: mentor
 Understanding-then-implement mode: Phase 0, Phase 1 (named by the human, 2026-11-27). Phase 2: NORMAL mode (human writes, hint ladder), 2026-11-28; switched to understanding mode for the rest of Phase 2 (LLMPolicy, transcript_logprobs, open load.py items), 2026-12-05. Phase 3: understanding mode (named 2026-12-06), no SFT warm-start. New format: phase overview first, then at most 2–3 conceptual questions on the main functions (no edge cases or code), then the mentor implements helpers included. Human explains → mentor grades correct / partially correct / incorrect with a hint → once correct, mentor implements (`# MENTOR-WRITTEN (understanding mode)`), runs tests, logs a one-liner in PROGRESSION.md.
 Plan file: docs/BUILD_PLAN.md (kept in docs/ by choice, 2026-11-22)
 Environment: conda env `fagent` (Python 3.11.18, TextWorld 1.7.0); the human manages it
-Current phase: 2 — scaffolding 2026-11-28. Phase 1 closed 2026-11-28 (handoffs/phase_1.md). Phase 0 closed 2026-11-27 (handoffs/phase_0.md; Kaggle T0.1 deferred, approved)
+Current phase: 4 — not started; begins in a new session with the phase overview first (understanding mode not yet named for Phase 4: ask). Phase 3 closed 2026-12-06 (handoffs/phase_3.md; budget approved). Phase 2 closed 2026-12-06 (handoffs/phase_2.md). Phase 1 closed 2026-11-28 (handoffs/phase_1.md). Phase 0 closed 2026-11-27 (handoffs/phase_0.md; Kaggle T0.1 deferred, approved)
 
 ## Functions
 
@@ -25,7 +25,8 @@ Current phase: 2 — scaffolding 2026-11-28. Phase 1 closed 2026-11-28 (handoffs
 - clean_observation + runner cleaning + admissible_header — implemented (Q2 correct); tests passing; checked on all 2,516 baseline observations
 - save_checkpoint / load_checkpoint — implemented (Q3 correct); T3.7 passing, mutation-checked (fails without RNG or optimiser restore)
 Tests: tests/phase3_reward (34). Laptop data/games is STALE (pre-only_last_action): regenerate before local runs.
-Acceptance (planned): re-baseline with the fixed prompt (runs/llm_baseline_v2), signal check (scripts/measure_variance.py, 50 train games, G=8). Both on the workstation.
+Acceptance done 2026-12-06: runs/llm_baseline_v2 = 0.74 [0.65, 0.83] (Phase 4 reference); signal check data/trajectories/variance_l1 (non-zero variance 1.0; mixed outcomes 0.62 at cap 50, 0.84 at cap 30).
+Phase 4 decisions approved 2026-12-06 (DECISIONS.md): own loop, training cap 30 (eval 50), per-turn log-prob recompute, reward frozen, K = 16 × G = 8 (128 episodes per step). max_new_tokens 96 (training), gen batch 64, micro-batch ≤ 3.5k tokens. Budget approved 2026-12-06. Carry-overs to Phase 4: updates per batch (settle in the overview; human wants the GRPO mechanism discussed in detail), T2.6, fast kernels + re-sweep. Handoff draft: handoffs/phase_3.md. T2.6 still open.
 
 ## Phase 2 functions (normal mode: human writes)
 
