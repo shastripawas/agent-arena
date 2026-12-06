@@ -14,7 +14,7 @@ device: auto               # "auto" -> CUDA if available, else CPU; or "cuda", "
 lora_r: 16
 lora_alpha: 32
 lora_dropout: 0.0          # 0: rollouts and training then see the same function
-lora_targets: ['gate_proj', 'up_proj', 'down_proj', 'out_proj', 'in_proj_qkv', 'in_proj_z', 'in_proj_b', 'in_proj_a', 'q_proj', 'k_proj', 'v_proj', 'o_proj', 'lm_head']       # TODO(human): list of module-name suffixes, or "all-linear"
+lora_targets: ['gate_proj', 'up_proj', 'down_proj', 'out_proj', 'in_proj_qkv', 'in_proj_z', 'in_proj_b', 'in_proj_a', 'q_proj', 'k_proj', 'v_proj', 'o_proj']       # decided 2026-12-06: all linear layers except lm_head (tied to embeddings)
 
 # Sampling for rollouts. Temperature 1.0 and top_p 1.0 mean the sampler draws from the model's
 # own distribution, which is what the policy-gradient maths assumes (and what T2.3 checks).

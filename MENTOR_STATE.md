@@ -19,13 +19,14 @@ Current phase: 2 — scaffolding 2026-11-28. Phase 1 closed 2026-11-28 (handoffs
 
 ## Phase 2 functions (normal mode: human writes)
 
-- load_model_and_tokenizer — stub
-- attach_lora — stub
-- trainable_report — stub
-- action_logprobs — stub   (T2.3: most important test in the project)
-- LLMPolicy.__init__ / encode_prompt / act — stub  (in agent/llm_policy.py: new file, since policies.py exists)
-- transcript_logprobs — stub
-Tests: tests/phase2_model (tiny local Qwen2-style model, CPU) + gpu tests (T2.1 real model, T2.6). NOT YET VALIDATED: waiting for torch/transformers/peft in the env.
+- load_model_and_tokenizer / attach_lora / trainable_report — human-written, open items finished in understanding mode; tests passing
+- action_logprobs — override 2026-12-05; tests passing (T2.3)
+- LLMPolicy.__init__ / encode_prompt / act — implemented (understanding mode); tests passing
+- transcript_logprobs — implemented (understanding mode); tests passing (T2.4)
+Tests: tests/phase2_model (tiny local Qwen2-style model, CPU) + gpu tests (T2.1 real model, T2.6). Fast suite 115/115 on 2026-12-05.
+Gate status (2026-12-06): A2.1 + A2.2 in runs/llm_baseline (copied to laptop; A2.2 on 4090 only). A2.3 written by mentor at the human's request
+(runs/llm_baseline/failure_taxonomy.md, awaiting human review). T2.6 skipped for now (laptop GPU 4 GB), must run before Phase 4.
+Decision 2 recorded. LoRA targets decided (lm_head dropped), 2026-12-06. Handoff draft: handoffs/phase_2.md. Gate questions done (LEARNING_LOG).
 
 ## Open decisions due in Phase 2
 
