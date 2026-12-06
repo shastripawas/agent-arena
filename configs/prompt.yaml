@@ -1,10 +1,13 @@
-# Prompt settings for every policy (BUILD_PLAN §4 Phase 1). Text here, never in code.
+# Prompt settings for every policy (BUILD_PLAN §4 Phase 1; Phase 3 fixes, DECISIONS.md 2026-12-06).
+# Text here, never in code.
 
 # Fixed instructions: first in the prompt, identical on every turn.
+# Examples use placeholders: concrete ones ("open chest") were copied into games without a chest.
 system: |
   You are playing a text adventure game. Each turn you read what the game says and type one command.
-  Commands are short imperative phrases such as "go north", "take key", "open chest",
-  "unlock door with key", "put apple on table", "look", "inventory".
+  Commands are short imperative phrases such as "go <direction>", "take <object>", "open <container>",
+  "unlock <container> with <key>", "insert <object> into <container>", "put <object> on <surface>",
+  "look", "inventory".
 
 output_format: |
   First think briefly about what to do next. Then end your reply with exactly one line of the form
@@ -12,10 +15,17 @@ output_format: |
 
 # Open decision 1, approved default: show the valid commands at level 1, hide at higher levels.
 show_admissible: true
+# Heading of the valid-commands section (only shown when show_admissible is true).
+admissible_header: "Valid commands (copy one exactly):"
 
-# Words of past turns kept in the prompt (Phase 1 counts words; Phase 2 switches to tokens).
-# The oldest turns are dropped first when over budget.
-history_budget: 400
+# Remove the ASCII banner and the padded status line from game text before it enters the
+# prompt (records keep the raw text). Phase 2 baseline ran with this off.
+clean_observations: true
+
+# Size of the history in the prompt, in tokens (LLM) or words (random/walkthrough policies).
+# The oldest turns are dropped first. 1500 tokens holds about 40 cleaned turns (~35 tokens each);
+# was 400 in Phase 2 (truncated 62% of turns). Check the truncation rate in the re-baseline.
+history_budget: 1500
 
 # What the agent is told, and what goes into the history, when its output had no COMMAND: line.
 invalid_feedback: "Your last reply had no line starting with COMMAND:, so nothing was sent to the game. That turn was used up."

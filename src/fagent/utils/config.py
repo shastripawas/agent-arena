@@ -127,6 +127,17 @@ class PromptConfig:
     history_budget: int  # max size of the rendered history (units of the count_tokens function)
     invalid_feedback: str  # observation shown after an output with no command
     invalid_command_label: str  # stands in for the command in history after such an output
+    # Phase 3 (DECISIONS.md 2026-12-06): strip banner/status line before text enters the prompt.
+    clean_observations: bool = False
+    admissible_header: str = "Valid commands:"  # heading of the valid-commands section
+
+
+@dataclass(frozen=True)
+class RewardConfig:
+    """Reward constants, as written in `configs/reward.yaml` (frozen after Phase 3)."""
+
+    invalid_penalty: float  # c: subtracted on an invalid turn
+    penalise_offlist: bool  # also count commands outside the admissible list as invalid
 
 
 @dataclass(frozen=True)
@@ -164,7 +175,21 @@ def load_prompt(root: Path | None = None) -> PromptConfig:
         history_budget=_require_int(d, "history_budget", w, 0),
         invalid_feedback=_require_str(d, "invalid_feedback", w).strip(),
         invalid_command_label=_require_str(d, "invalid_command_label", w).strip(),
+        clean_observations=_require_bool(d, "clean_observations", w) if "clean_observations" in d else False,
+        admissible_header=_require_str(d, "admissible_header", w).strip() if "admissible_header" in d else "Valid commands:",
     )
+
+
+def load_reward(root: Path | None = None) -> RewardConfig:
+    """Load `configs/reward.yaml`."""
+    path = (root or config_dir()) / "reward.yaml"
+    with open(path, encoding="utf-8") as f:
+        d = yaml.safe_load(f)
+    w = str(path)
+    c = d.get("invalid_penalty")
+    if isinstance(c, bool) or not isinstance(c, (int, float)) or c < 0:
+        raise ValueError(f"{w}: 'invalid_penalty' must be a number >= 0")
+    return RewardConfig(invalid_penalty=float(c), penalise_offlist=_require_bool(d, "penalise_offlist", w))
 
 
 def load_eval(root: Path | None = None) -> EvalConfig:

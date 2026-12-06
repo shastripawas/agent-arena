@@ -11,12 +11,14 @@ from pathlib import Path
 from typing import Callable
 
 from fagent.agent.history import History, count_words
+from fagent.agent.observation import clean_observation
 from fagent.agent.parser import parse_command
 from fagent.agent.policies import Policy
 from fagent.agent.prompt import build_prompt
 from fagent.envs.textworld_env import TextWorldEnv
+from fagent.reward.reward import compute_reward, turn_is_invalid
 from fagent.rollout.schema import EpisodeRecord, TurnRecord
-from fagent.utils.config import PromptConfig
+from fagent.utils.config import PromptConfig, RewardConfig
 
 
 @dataclass(frozen=True)
@@ -27,6 +29,7 @@ class RolloutConfig:
     max_turns: int  # turn cap per episode, counting invalid turns; normally level.max_episode_steps
     level: int  # level number, copied into records
     count_tokens: Callable[[str], int] = count_words  # history size measure
+    reward: RewardConfig | None = None  # None: rewards stay None (Phase 1/2 behaviour)
 
 
 def episode_id(level: int, game_seed: int, rollout: int) -> str:
@@ -53,10 +56,12 @@ def play_episode(
     - The episode ends when the game says done, or when cfg.max_turns turns (valid or not)
       have been played. The last TurnRecord has done True.
     - Each TurnRecord holds the exact prompt messages, raw output, the policy's token_ids
-      and logprobs, history_truncated from render, and reward None (Phase 3 fills it).
+      and logprobs, history_truncated from render, and the turn's reward (compute_reward with
+      turn_is_invalid on the admissible list shown in that turn's prompt), or None when
+      cfg.reward is None.
     - The EpisodeRecord: id episode_id(cfg.level, game_seed, rollout), policy = policy.name,
       num_turns, invalid_turns, final_score and max_score, won and lost from the last game
-      info, total_reward None.
+      info, total_reward = sum of the turns' rewards (None when cfg.reward is None).
 
     Edge cases to handle
     - The first output is invalid (no game step has happened since reset).
@@ -75,11 +80,15 @@ def play_episode(
     eid = episode_id(cfg.level, game_seed, rollout)
     turns: list[TurnRecord] = []
 
+    def shown(text: str) -> str:
+        """What the policy sees: cleaned game text (Phase 3), while records keep the raw text."""
+        return clean_observation(text) if cfg.prompt.clean_observations else text
+
     for t in range(cfg.max_turns):
         history_text, truncated = history.render(cfg.prompt.history_budget, cfg.count_tokens)
-        messages = build_prompt(
-            objective, history_text, observation, game.info.get("admissible_commands"), cfg.prompt
-        )
+        admissible = game.info.get("admissible_commands")  # offered BEFORE this turn's command
+        prev_score = game.score
+        messages = build_prompt(objective, history_text, shown(observation), admissible, cfg.prompt)
         out = policy.act(messages, game)  # `game` is always the last REAL game step
         command = parse_command(out.text)
 
@@ -91,16 +100,20 @@ def play_episode(
         else:
             game = env.step(command)
             observation = game.observation
-            history.add(command, observation)
+            history.add(command, shown(observation))
             game_done = game.done
 
         done = game_done or t == cfg.max_turns - 1  # turn cap counts invalid turns too
+        reward = None
+        if cfg.reward is not None:  # Phase 3: score gain / max_score, minus c on an invalid turn
+            invalid = turn_is_invalid(command, admissible, cfg.reward)
+            reward = compute_reward(prev_score, game.score, game.info["max_score"], invalid, cfg.reward)
         turns.append(
             TurnRecord(
                 episode_id=eid, game_seed=game_seed, level=cfg.level, rollout=rollout, turn=t,
                 prompt=messages, model_output=out.text, command=command, valid=command is not None,
                 observation=observation, score=game.score, max_score=game.info["max_score"],
-                reward=None, done=done, history_truncated=truncated,
+                reward=reward, done=done, history_truncated=truncated,
                 action_token_ids=list(out.token_ids), old_logprobs=list(out.logprobs),
             )
         )
@@ -111,7 +124,8 @@ def play_episode(
         episode_id=eid, game_seed=game_seed, level=cfg.level, rollout=rollout, policy=policy.name,
         num_turns=len(turns), invalid_turns=sum(not tr.valid for tr in turns),
         final_score=game.score, max_score=game.info["max_score"],
-        won=bool(game.info["won"]), lost=bool(game.info["lost"]), total_reward=None,
+        won=bool(game.info["won"]), lost=bool(game.info["lost"]),
+        total_reward=None if cfg.reward is None else sum(tr.reward for tr in turns),
         turns=turns,
     )
 

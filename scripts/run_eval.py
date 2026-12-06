@@ -30,7 +30,7 @@ from fagent.envs.games import game_paths
 from fagent.eval.metrics import bootstrap_ci, summarise
 from fagent.rollout.recorder import read_episodes, write_episode
 from fagent.rollout.runner import RolloutConfig, play_group
-from fagent.utils.config import SPLITS, load_eval, load_level, load_prompt
+from fagent.utils.config import SPLITS, load_eval, load_level, load_prompt, load_reward
 
 
 def make_policy(name: str, seed: int):
@@ -76,10 +76,10 @@ def main(argv: list[str] | None = None) -> int:
         shutil.rmtree(d, ignore_errors=True)
         d.mkdir(parents=True)
 
-    level, prompt_cfg, eval_cfg = load_level(args.level), load_prompt(), load_eval()
+    level, prompt_cfg, eval_cfg, reward_cfg = load_level(args.level), load_prompt(), load_eval(), load_reward()
     games = game_paths(level, args.split, args.games_root)
     policy, count_tokens, policy_info = make_policy(args.policy, eval_cfg.random_policy_seed)
-    rcfg = RolloutConfig(prompt=prompt_cfg, max_turns=level.max_episode_steps, level=level.level,
+    rcfg = RolloutConfig(prompt=prompt_cfg, max_turns=level.max_episode_steps, level=level.level, reward=reward_cfg,
                          **({"count_tokens": count_tokens} if count_tokens else {}))
 
     config = {
@@ -91,6 +91,7 @@ def main(argv: list[str] | None = None) -> int:
         "rollouts_per_game": args.rollouts,
         "n_games": len(games),
         "prompt": asdict(prompt_cfg),
+        "reward": asdict(reward_cfg),
         "eval": asdict(eval_cfg),
         "max_turns": rcfg.max_turns,
         "history_measure": "tokens" if count_tokens else "words",

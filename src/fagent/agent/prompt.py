@@ -24,7 +24,8 @@ def build_prompt(
       It is identical on every turn of every game.
     - User message contains, in this order: the goal (objective), the history text (if any),
       the newest observation, and, only when cfg.show_admissible is true and admissible is not
-      None, the valid commands one per line. Each part under its own short heading.
+      None, the valid commands one per line under cfg.admissible_header. Each part under its
+      own short heading.
     - Fixed-for-the-episode text comes before text that changes every turn.
     - Same inputs give the same messages (no randomness, no timestamps).
 
@@ -53,7 +54,7 @@ def build_prompt(
         parts.append(f"What has happened so far:\n{history_text}")
     parts.append(f"Now:\n{observation.strip()}")
     if cfg.show_admissible and admissible is not None:
-        parts.append("Valid commands:\n" + "\n".join(admissible))
+        parts.append(f"{cfg.admissible_header}\n" + "\n".join(admissible))  # Phase 3: header from config
 
     return [
         {"role": "system", "content": system},

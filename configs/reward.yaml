@@ -1,0 +1,9 @@
+# Reward constants (BUILD_PLAN Phase 3; open decision 4, DECISIONS.md 2026-12-06).
+# FROZEN after the Phase 3 handoff: Phases 4 and 5 must use the same values to be comparable.
+
+# c: subtracted from the turn's reward when the turn is invalid.
+invalid_penalty: 0.02
+
+# A turn is invalid when the reply has no COMMAND: line. With this on, it is also invalid
+# when the command is not in the game's admissible-command list for that turn.
+penalise_offlist: true

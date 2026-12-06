@@ -2,7 +2,7 @@
 
 Mode: standard
 Tests written by: mentor
-Understanding-then-implement mode: Phase 0, Phase 1 (named by the human, 2026-11-27). Phase 2: NORMAL mode (human writes, hint ladder), 2026-11-28; switched to understanding mode for the rest of Phase 2 (LLMPolicy, transcript_logprobs, open load.py items), 2026-12-05. Human explains → mentor grades correct / partially correct / incorrect with a hint → once correct, mentor implements (`# MENTOR-WRITTEN (understanding mode)`), runs tests, logs a one-liner in PROGRESSION.md.
+Understanding-then-implement mode: Phase 0, Phase 1 (named by the human, 2026-11-27). Phase 2: NORMAL mode (human writes, hint ladder), 2026-11-28; switched to understanding mode for the rest of Phase 2 (LLMPolicy, transcript_logprobs, open load.py items), 2026-12-05. Phase 3: understanding mode (named 2026-12-06), no SFT warm-start. New format: phase overview first, then at most 2–3 conceptual questions on the main functions (no edge cases or code), then the mentor implements helpers included. Human explains → mentor grades correct / partially correct / incorrect with a hint → once correct, mentor implements (`# MENTOR-WRITTEN (understanding mode)`), runs tests, logs a one-liner in PROGRESSION.md.
 Plan file: docs/BUILD_PLAN.md (kept in docs/ by choice, 2026-11-22)
 Environment: conda env `fagent` (Python 3.11.18, TextWorld 1.7.0); the human manages it
 Current phase: 2 — scaffolding 2026-11-28. Phase 1 closed 2026-11-28 (handoffs/phase_1.md). Phase 0 closed 2026-11-27 (handoffs/phase_0.md; Kaggle T0.1 deferred, approved)
@@ -16,6 +16,16 @@ Current phase: 2 — scaffolding 2026-11-28. Phase 1 closed 2026-11-28 (handoffs
 - TextWorldEnv.step — implemented (understanding mode), tests passing
 - TextWorldEnv.close — implemented (understanding mode)
 - build_split — implemented (understanding mode), tests passing
+
+## Phase 3 functions (understanding mode; no SFT)
+
+- compute_reward / turn_is_invalid — implemented (Q1 correct); tests passing
+- group_signal — implemented (helper, with Q1); tests passing
+- runner reward wiring — done; tests passing
+- clean_observation + runner cleaning + admissible_header — implemented (Q2 correct); tests passing; checked on all 2,516 baseline observations
+- save_checkpoint / load_checkpoint — implemented (Q3 correct); T3.7 passing, mutation-checked (fails without RNG or optimiser restore)
+Tests: tests/phase3_reward (34). Laptop data/games is STALE (pre-only_last_action): regenerate before local runs.
+Acceptance (planned): re-baseline with the fixed prompt (runs/llm_baseline_v2), signal check (scripts/measure_variance.py, 50 train games, G=8). Both on the workstation.
 
 ## Phase 2 functions (normal mode: human writes)
 
