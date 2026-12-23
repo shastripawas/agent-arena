@@ -2,7 +2,7 @@
 
 import pytest
 
-from fagent.envs.textworld_env import INFO_KEYS, StepResult, TextWorldEnv
+from fagent.envs.textworld_env import INFO_KEYS, StepResult, TextWorldEnv, is_blocked
 
 from ..conftest import close_quietly
 
@@ -90,6 +90,50 @@ def test_walkthrough_wins_one_game(env):
     assert r.done is True
     assert r.info["won"] is True
     assert r.score == r.info["max_score"]
+
+
+@pytest.mark.cpu
+@pytest.mark.parametrize("template", ["{}", " {} ", "{}.", "look. {}", "look, {}", "look then {}", "look\n{}"])
+def test_save_restore_blocked(level1, game_cache, tmp_path, monkeypatch, template):
+    """One rollout cannot save its progress and have another rollout of the same game load it."""
+    monkeypatch.chdir(tmp_path)  # the interpreter writes save files to the working directory
+    path = game_cache(level1, level1.splits["train"].start)
+    a, b = TextWorldEnv(path, max_steps=50), TextWorldEnv(path, max_steps=50)
+    try:
+        walkthrough = a.reset().info["policy_commands"]
+        fresh = b.reset().info["policy_commands"]
+        for cmd in walkthrough[:-1]:
+            a.step(cmd)
+        for word in ("save", "SAVE"):
+            r = a.step(template.format(word))
+            assert "not a verb" in r.observation
+            assert r.done is False
+        assert list(tmp_path.iterdir()) == []
+        assert b.step(template.format("restore")).info["policy_commands"] == fresh
+        assert a.step(walkthrough[-1]).info["won"] is True  # a's own game is undisturbed
+    finally:
+        close_quietly(a)
+        close_quietly(b)
+
+
+@pytest.mark.cpu
+def test_blocked_command_uses_a_turn(level1, game_cache):
+    e = TextWorldEnv(game_cache(level1, level1.splits["train"].start), max_steps=2)
+    try:
+        e.reset()
+        assert e.step("save").done is False
+        assert e.step("restore").done is True
+    finally:
+        close_quietly(e)
+
+
+@pytest.mark.cpu
+@pytest.mark.parametrize("command, blocked", [
+    ("restart", True), ("quit", True), ("q", True), ("script on", True), ("transcript", True),
+    ("look. q", True), ("open safe", False), ("open type Q safe", False), ("unlock safe with passkey", False), ("look", False),
+])
+def test_is_blocked(command, blocked):
+    assert is_blocked(command) is blocked
 
 
 @pytest.mark.slow

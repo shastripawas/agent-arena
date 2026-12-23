@@ -6,6 +6,7 @@ class, so it must report exactly what the game says and nothing more.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -22,6 +23,25 @@ INFO_KEYS: tuple[str, ...] = (
     "lost",  # bool
     "policy_commands",  # list[str]: a winning command sequence from the current state
 )
+
+# Interpreter commands that act outside the game world. save/restore go through one file per game in the
+# working directory, so one rollout could load another's progress; script/transcript also write files there.
+BLOCKED_WORDS: frozenset[str] = frozenset({"save", "restore", "restart", "quit", "script", "transcript"})
+# Sent in place of a blocked command: the game answers that it does not know the verb, and the turn still counts.
+REFUSED_COMMAND = "notacommand"
+
+
+def is_blocked(command: str) -> bool:
+    """True if any word of the command is in BLOCKED_WORDS, or it uses "q" (quit) as a verb.
+
+    Every word is checked, not just the first, because the game runs chained commands
+    ("look. save", "look then save"). "q" counts only at the start of a command: games have
+    objects such as "type Q safe".
+    """
+    text = command.lower()
+    if not BLOCKED_WORDS.isdisjoint(re.findall(r"[a-z0-9]+", text)):
+        return True
+    return any(re.match(r"\s*q\b", part) for part in re.split(r"[.,;\n]|\bthen\b", text))
 
 
 @dataclass
@@ -108,6 +128,8 @@ class TextWorldEnv:
         - done is True when the game is won, lost, or after `max_steps` step() calls
           since the last reset(), and False otherwise.
         - Calling step() before reset() raises RuntimeError.
+        - Interpreter commands (is_blocked) never reach the game: they get its unknown-verb
+          reply and use up a turn.
 
         Inputs / outputs
         - command: one text command, e.g. "open fridge".
@@ -117,12 +139,14 @@ class TextWorldEnv:
         - A command the game does not understand (it still uses a turn).
         - The step on which the limit is reached.
 
-        Tests: T0.5, T0.6, T0.7
+        Tests: T0.5, T0.6, T0.7, test_env.py::test_save_restore_blocked
         Stuck? Ask the mentor: "stuck step". Resources: TW-GYM, TW-NOTEBOOKS
         """
         # MENTOR-WRITTEN (understanding mode)
         if not self._started:
             raise RuntimeError("call reset() before step()")
+        if is_blocked(command):
+            command = REFUSED_COMMAND
         # The gym env sets done on won, lost, or max_episode_steps reached.
         observation, score, done, info = self._env.step(command)
         return StepResult(

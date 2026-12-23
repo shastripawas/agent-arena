@@ -71,7 +71,7 @@ def _rows(run_dir):
 
 
 @pytest.mark.cpu
-def test_resume_mid_run(tiny_cfg, level1, game_cache, tmp_path):
+def test_resume_mid_run(tiny_cfg, level1, game_cache, tmp_path, capsys):
     tr = level1.splits["train"].start
     games = [(s, game_cache(level1, s)) for s in (tr, tr + 1, tr + 2)]
     val = [(level1.splits["val"].start, game_cache(level1, level1.splits["val"].start))]
@@ -79,6 +79,8 @@ def test_resume_mid_run(tiny_cfg, level1, game_cache, tmp_path):
 
     straight = tmp_path / "straight"
     train(cfg, _setup(tiny_cfg, games, val), straight)
+    printed = capsys.readouterr().out
+    assert all(f"batch   {b}/5" in printed for b in range(1, 6)) and "VAL batch 2" in printed
 
     killed = tmp_path / "killed"
 
@@ -96,6 +98,9 @@ def test_resume_mid_run(tiny_cfg, level1, game_cache, tmp_path):
         (1, "train"), (2, "train"), (2, "val"), (3, "train"), (4, "train"), (4, "val"), (5, "train")
     ]
     assert rows == _rows(straight)  # same numbers as never being interrupted
+    # the invalid-turn log is cut back on resume too: no duplicated or missing batches
+    logs = [(d / "invalid.jsonl").read_text() for d in (killed, straight)]
+    assert logs[0] == logs[1] and logs[0]
     assert out["last_batch"] == 5
     meta = json.loads((killed / "ckpt" / "meta.json").read_text())
     assert meta["step"] == 5

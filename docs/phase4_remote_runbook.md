@@ -202,8 +202,15 @@ Expected: `2 passed`. **Copy the printed lines into the Phase 4 handoff.**
 
 | Test | Prints | Pass | If it fails |
 |---|---|---|---|
-| `test_batched_scoring_matches_per_turn` | mean and max \|diff\| between left-padded batch scoring and per-turn scoring | mean < 1e-2, max < 0.1 | **Stop.** Left padding is mishandled in the linear-attention layers, so training log-probs would be wrong. Send the numbers to the mentor. |
+| `test_batched_scoring_matches_per_turn` | mean and max \|diff\| between left-padded batch scoring and per-turn scoring, in float32 | mean < 1e-2, max < 0.1 | **Stop.** Left padding is mishandled in the linear-attention layers, so training log-probs would be wrong. Send the numbers to the mentor. (Rounding is not the cause: the test runs in float32, where it gives about 7e-4 mean and 2e-2 max.) |
 | `test_train_step_memory` (T2.6 at the Phase 4 settings) | peak GiB, rollout seconds, update seconds for 8 games × G 8 at the 30-turn cap | finishes; first ratio within 0.001 of 1.0 | Out of memory: note whether it was during rollouts or the update, and use the smaller settings in step 10 for steps 8–9. |
+
+The scoring test uses float32 because bf16 rounding alone gives a mean difference of about 2e-2 and a max of about 3e-1,
+with or without padding (measured on an RTX 4090, 2026-12-23). Training still runs in bf16: `update()` packs the old and
+new log-probs into the same batches, so this rounding largely cancels in the ratio.
+
+Before 2026-12-23 the scoring test ran in bf16 and failed for this reason, and its model stayed on the GPU, so
+`test_train_step_memory` then ran out of memory too. If you see both failures together, update the checkout.
 
 ## 8. A4.1 smoke run: one game (about 40 min)
 

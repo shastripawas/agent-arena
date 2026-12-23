@@ -10,7 +10,7 @@ from fagent.model.logprobs import action_logprobs
 from fagent.rollout.schema import EpisodeRecord, TurnRecord
 from fagent.train.advantages import episode_advantages
 from fagent.train.grpo import (
-    TurnItem, episodes_to_items, games_for_batch, pack_micro_batches, score_items, update,
+    TurnItem, episodes_to_items, games_for_batch, pack_micro_batches, penalised_turns, score_items, update,
 )
 from fagent.utils.config import load_train
 
@@ -91,6 +91,30 @@ def test_episodes_to_items():
     assert advs == [pytest.approx([1.0, -1.0]), [0.0, 0.0]]
     assert [it.adv for it in items] == pytest.approx([1.0, 1.0, -1.0, -1.0])
     assert all(it.group == 0 and it.action_ids == [5, 6] for it in items)
+
+
+@pytest.mark.cpu
+def test_penalised_turns():
+    """No-command and off-list turns are listed with their reason; valid turns, scoring or not, are not."""
+    from fagent.reward.reward import compute_reward
+    from fagent.utils.config import RewardConfig
+
+    cfg = RewardConfig(invalid_penalty=0.02, penalise_offlist=True)
+    ep = _episode(1, 0, 1.0, 5)
+    # (command, cumulative score, invalid); max_score 2
+    plan = [("look", 0, False), (None, 0, True), ("fly", 0, True), ("take key", 1, False), ("Open  it", 2, True)]
+    ep.turns = [
+        replace(t, command=c, score=s, max_score=2, reward=compute_reward(prev, s, 2, inv, cfg))
+        for t, (c, s, inv), prev in zip(ep.turns, plan, [0, 0, 0, 0, 1])
+    ]
+    rows = penalised_turns([ep], cfg.invalid_penalty)
+    assert [(r["turn"], r["reason"], r["command"]) for r in rows] == [
+        (1, "no_command", None), (2, "offlist", "fly"), (4, "offlist", "Open  it")
+    ]
+    assert rows[0] | {"turn": 0} == {
+        "game_seed": 1, "rollout": 0, "turn": 0, "reason": "no_command", "command": None,
+        "model_output": "x", "n_tokens": 2,
+    }
 
 
 @pytest.mark.cpu

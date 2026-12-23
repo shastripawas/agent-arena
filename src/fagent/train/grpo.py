@@ -244,13 +244,59 @@ class GrpoSetup:
     val_max_new_tokens: int  # 256, as in the reference evaluation
 
 
-def train_step(setup: GrpoSetup, optimiser: torch.optim.Optimizer, games: list[tuple[int, Path]], cfg: TrainConfig) -> dict:
+def penalised_turns(episodes: list[EpisodeRecord], penalty: float) -> list[dict]:
+    """One row per turn that earned the invalid penalty, for invalid.jsonl.
+
+    Contract
+    - "reason" is "no_command" (the reply had no COMMAND: line) or "offlist" (the command was not one
+      of the valid commands offered). The record does not store the offered list, so off-list turns
+      are recognised by their reward being below the turn's score gain; with penalty 0 none are found.
+
+    Tests: test_grpo.py::test_penalised_turns
+    """
+    rows = []
+    for e in episodes:
+        prev = 0
+        for t in e.turns:
+            gain = (t.score - prev) / t.max_score
+            prev = t.score
+            if t.command is None:
+                reason = "no_command"
+            elif penalty > 0 and t.reward is not None and t.reward < gain - penalty / 2:
+                reason = "offlist"
+            else:
+                continue
+            rows.append({
+                "game_seed": t.game_seed, "rollout": t.rollout, "turn": t.turn, "reason": reason,
+                "command": t.command, "model_output": t.model_output, "n_tokens": len(t.action_token_ids),
+            })
+    return rows
+
+
+def progress_line(row: dict, total: int) -> str:
+    """One line of terminal output for a metrics row (training batch or validation)."""
+    if row["kind"] == "val":
+        return f"    VAL batch {row['batch']}: win {row['win_rate']:.3f}  no-command {row['invalid_rate']:.3f}"
+    return (
+        f"batch {row['batch']:>3}/{total}  return {row['mean_return']:.3f}  win {row['win_rate']:.2f}  "
+        f"no-command {row['invalid_rate']:.3f}  off-list {row['offlist_rate']:.3f}  "
+        f"ratio1 {row.get('upd_first_ratio_mean', 1.0):.4f}  kl {row.get('upd_approx_kl', 0.0):.4f}  "
+        f"gnorm {row.get('upd_grad_norm', 0.0):.2f}  rollout {row['rollout_s']:.0f}s  update {row['update_s']:.0f}s"
+    )
+
+
+def train_step(
+    setup: GrpoSetup, optimiser: torch.optim.Optimizer, games: list[tuple[int, Path]], cfg: TrainConfig,
+    invalid_log: list[dict] | None = None,
+) -> dict:
     """One rollout batch and its update. Returns the batch's metrics.
 
     Contract
     - Rollouts: play_groups with cfg.group_size, cfg.gen_batch, cfg.max_new_tokens, gradients off.
     - Frees the generation cache before the update (CUDA only).
-    - Metrics: mean_return, win_rate, invalid_rate, mean_turns, mean_reply_tokens, token_nll (mean
+    - If invalid_log is given, penalised_turns() rows for this batch are appended to it.
+    - Metrics: mean_return, win_rate, invalid_rate (replies with no COMMAND: line only), offlist_rate
+      (commands penalised for not being on the offered list), mean_turns, mean_reply_tokens, token_nll (mean
       -log p of generated tokens under θ_old: an estimate of the policy's per-token entropy),
       frac_zero_variance, frac_penalty_only, plus update()'s diagnostics and timings.
 
@@ -280,10 +326,15 @@ def train_step(setup: GrpoSetup, optimiser: torch.optim.Optimizer, games: list[t
     sig = group_signal(episodes)
     turns = [t for e in episodes for t in e.turns]
     olds = [it.old_logp for it in items if it.old_logp is not None]
+    reward_cfg = setup.train_rollout.reward
+    penalised = penalised_turns(episodes, reward_cfg.invalid_penalty if reward_cfg else 0.0)
+    if invalid_log is not None:
+        invalid_log.extend(penalised)
     return {
         "mean_return": sum(e.total_reward for e in episodes) / len(episodes),
         "win_rate": m["win_rate"],
         "invalid_rate": m["invalid_rate"],
+        "offlist_rate": sum(r["reason"] == "offlist" for r in penalised) / max(1, len(turns)),
         "mean_turns": sum(e.num_turns for e in episodes) / len(episodes),
         "mean_reply_tokens": sum(len(t.action_token_ids) for t in turns) / max(1, len(turns)),
         "token_nll": (torch.cat(olds).mean().neg().item() if olds else None),
@@ -308,9 +359,9 @@ def evaluate(setup: GrpoSetup, games: list[tuple[int, Path]], gen_batch: int) ->
     return summarise([g[0] for g in groups])
 
 
-def _append(path: Path, row: dict) -> None:
+def _append(path: Path, *rows: dict) -> None:
     with open(path, "a", encoding="utf-8") as f:
-        f.write(json.dumps(row) + "\n")
+        f.write("".join(json.dumps(row) + "\n" for row in rows))
 
 
 def _truncate_metrics(path: Path, last_batch: int) -> None:
@@ -326,9 +377,11 @@ def train(cfg: TrainConfig, setup: GrpoSetup, run_dir: Path, on_batch_end: Calla
 
     Contract
     - run_dir/metrics.jsonl: one line per batch {"batch", "kind": "train", ...} and one per validation
-      {"batch", "kind": "val", ...}. run_dir/ckpt: latest checkpoint; run_dir/best: best-on-val.
+      {"batch", "kind": "val", ...}; each is also printed as one line (progress_line).
+      run_dir/invalid.jsonl: one line per penalised training turn {"batch", ...penalised_turns row}.
+      run_dir/ckpt: latest checkpoint; run_dir/best: best-on-val.
     - Resume: if run_dir/ckpt exists, restore adapter, optimiser, RNG states, and extra (best val win
-      rate), drop metrics lines after the checkpointed batch, continue from the next batch. A killed
+      rate), drop metrics and invalid lines after the checkpointed batch, continue from the next batch. A killed
       and resumed run produces the same metrics file as an uninterrupted one (T4.9).
     - Games for batch b come from games_for_batch(seed, b). Validation every cfg.val_every batches on
       the first cfg.val_games val games (never test games). Checkpoint every cfg.checkpoint_every
@@ -342,6 +395,7 @@ def train(cfg: TrainConfig, setup: GrpoSetup, run_dir: Path, on_batch_end: Calla
     run_dir = Path(run_dir)
     run_dir.mkdir(parents=True, exist_ok=True)
     metrics_path, ckpt, best_dir = run_dir / "metrics.jsonl", run_dir / "ckpt", run_dir / "best"
+    invalid_path = run_dir / "invalid.jsonl"
     params = [p for p in setup.model.parameters() if p.requires_grad]
     optimiser = torch.optim.AdamW(params, lr=cfg.lr, weight_decay=cfg.weight_decay)
 
@@ -350,18 +404,26 @@ def train(cfg: TrainConfig, setup: GrpoSetup, run_dir: Path, on_batch_end: Calla
         step, extra = load_checkpoint(ckpt, setup.model, optimiser)
         start, best = step + 1, {**best, **extra}
         _truncate_metrics(metrics_path, step)
-    elif metrics_path.exists():
-        metrics_path.unlink()  # fresh run: no stale lines
+        _truncate_metrics(invalid_path, step)
+    else:  # fresh run: no stale lines
+        metrics_path.unlink(missing_ok=True)
+        invalid_path.unlink(missing_ok=True)
 
     val_games = setup.val_games[: cfg.val_games]
     last_ckpt_time = time.monotonic()
     for b in range(start, cfg.total_batches + 1):
-        row = train_step(setup, optimiser, games_for_batch(setup.train_games, cfg.games_per_step, cfg.seed, b), cfg)
-        _append(metrics_path, {"batch": b, "kind": "train", **row})
+        invalid: list[dict] = []
+        games = games_for_batch(setup.train_games, cfg.games_per_step, cfg.seed, b)
+        row = {"batch": b, "kind": "train", **train_step(setup, optimiser, games, cfg, invalid)}
+        _append(invalid_path, *({"batch": b, **r} for r in invalid))
+        _append(metrics_path, row)
+        print(progress_line(row, cfg.total_batches), flush=True)
         do_ckpt = b % cfg.checkpoint_every == 0 or b == cfg.total_batches
         if val_games and b % cfg.val_every == 0:
             v = evaluate(setup, val_games, cfg.gen_batch)
-            _append(metrics_path, {"batch": b, "kind": "val", **v})
+            val_row = {"batch": b, "kind": "val", **v}
+            _append(metrics_path, val_row)
+            print(progress_line(val_row, cfg.total_batches), flush=True)
             if best["best_val_win_rate"] is None or v["win_rate"] > best["best_val_win_rate"]:
                 best = {"best_val_win_rate": v["win_rate"], "best_batch": b}
                 save_checkpoint(best_dir, setup.model, optimiser, b, best)
@@ -376,5 +438,5 @@ def train(cfg: TrainConfig, setup: GrpoSetup, run_dir: Path, on_batch_end: Calla
 
 __all__ = [
     "TurnItem", "episodes_to_items", "pack_micro_batches", "score_items", "update", "games_for_batch",
-    "GrpoSetup", "train_step", "evaluate", "train", "replace",
+    "GrpoSetup", "penalised_turns", "progress_line", "train_step", "evaluate", "train", "replace",
 ]

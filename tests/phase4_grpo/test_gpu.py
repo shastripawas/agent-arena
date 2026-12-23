@@ -4,6 +4,7 @@ real training step fits in memory (T2.6 for the Phase 4 settings). Run on the wo
     pytest tests/phase4_grpo/test_gpu.py -m gpu -s
 """
 
+import gc
 from dataclasses import replace
 
 import pytest
@@ -13,14 +14,37 @@ torch = pytest.importorskip("torch")
 pytestmark = pytest.mark.gpu
 
 
-def _real(level1):
+@pytest.fixture
+def real_model():
+    """Loader for the real model + LoRA: real_model(**config overrides) -> (model, tok, policy, cfg).
+
+    On teardown the weights are dropped from the GPU even if the test failed. pytest keeps a failed
+    test's traceback, whose frames still refer to the model, so without this the next test runs out
+    of memory. Moving to "meta" frees the storage whoever still holds a reference."""
     if not torch.cuda.is_available():
         pytest.skip("needs a CUDA GPU")
+    loaded = []
+
+    def load(**overrides):
+        out = _load(**overrides)
+        loaded.append(out[0])
+        return out
+
+    yield load
+    for model in loaded:
+        model.zero_grad(set_to_none=True)
+        model.to("meta")
+    loaded.clear()
+    gc.collect()
+    torch.cuda.empty_cache()
+
+
+def _load(**overrides):
     from fagent.agent.llm_policy import LLMPolicy
     from fagent.model.load import attach_lora, load_model_and_tokenizer
     from fagent.utils.config import load_model_config
 
-    cfg = load_model_config()
+    cfg = replace(load_model_config(), **overrides)
     torch.manual_seed(cfg.seed)
     model, tok = load_model_and_tokenizer(cfg)
     model = attach_lora(model, cfg)
@@ -35,14 +59,17 @@ def _rollout_cfg(tok, max_turns):
                          count_tokens=lambda s: len(tok(s, add_special_tokens=False).input_ids), reward=load_reward())
 
 
-def test_batched_scoring_matches_per_turn(level1, game_cache):
+def test_batched_scoring_matches_per_turn(level1, game_cache, real_model):
     """Left-padded batch scoring (score_items) equals unpadded action_logprobs on real rollouts.
-    This checks left padding through Qwen3.5's linear-attention layers. Prints the differences."""
+    This checks left padding through Qwen3.5's linear-attention layers. Prints the differences.
+
+    Runs in float32: in bf16, rounding alone gives mean ~2e-2 and max ~3e-1, with or without padding
+    (measured 2026-12-23), which would hide a real padding bug. In float32 it is ~7e-4 and ~2e-2."""
     from fagent.model.logprobs import action_logprobs
     from fagent.rollout.batched import play_groups
     from fagent.train.grpo import TurnItem, score_items
 
-    model, tok, policy, cfg = _real(level1)
+    model, tok, policy, cfg = real_model(dtype="float32")
     seed = level1.splits["train"].start
     with torch.no_grad():
         groups = play_groups(policy, [(seed, game_cache(level1, seed))], 8, _rollout_cfg(tok, 3), 50,
@@ -60,7 +87,7 @@ def test_batched_scoring_matches_per_turn(level1, game_cache):
     assert d.mean() < 1e-2 and d.max() < 0.1
 
 
-def test_train_step_memory(level1, game_cache):
+def test_train_step_memory(level1, game_cache, real_model):
     """T2.6 at the Phase 4 settings: one train_step with 8 games x G 8 (= one generate batch of 64)
     at the 30-turn cap, micro-batches of 3.5k tokens. Prints peak memory and timings for the handoff."""
     from fagent.envs.games import game_paths
@@ -68,7 +95,7 @@ def test_train_step_memory(level1, game_cache):
     from fagent.utils.config import load_train
     from pathlib import Path
 
-    model, tok, policy, cfg = _real(level1)
+    model, tok, policy, cfg = real_model()
     tcfg = replace(load_train(), games_per_step=8, minibatches=2)
     try:
         train_games = game_paths(level1, "train", Path("data/games"))

@@ -13,6 +13,7 @@ Re-running the same command resumes from runs/<run_id>/ckpt if it exists.
 Outputs (runs/<run_id>/)
     config.json      every setting, trainable-parameter report, git commit
     metrics.jsonl    one line per batch ("kind": "train") and per validation ("kind": "val")
+    invalid.jsonl    one line per penalised training turn: reason (no_command / offlist), command, full reply
     ckpt/, best/     latest and best-on-val checkpoints (adapter + optimiser + RNG states)
 
 Plumbing (mentor-written): all logic lives in fagent; this file only builds the setup and calls train().
@@ -112,7 +113,7 @@ def main(argv: list[str] | None = None) -> int:
     name = "config.json" if not resuming else f"config.resume_{info['started'].replace(':', '')}.json"
     (run_dir / name).write_text(json.dumps(info, indent=2) + "\n")
     print(f"{'resuming' if resuming else 'starting'} {args.run_id}: {len(train_games)} train games, "
-          f"{tcfg.total_batches} batches of {tcfg.games_per_step} x {tcfg.group_size}")
+          f"{tcfg.total_batches} batches of {tcfg.games_per_step} x {tcfg.group_size}", flush=True)
 
     out = train(tcfg, setup, run_dir)
     print(json.dumps(out))
