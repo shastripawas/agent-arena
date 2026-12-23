@@ -1,201 +1,360 @@
-# Phase 4 runbook: GRPO training on a remote GPU machine
+# Phase 4 GRPO training: setting up a remote machine from scratch
 
-Target: the RTX 4090 workstation (24 GiB). Every command runs from the repository root unless it says otherwise.
-Steps 1–4 are one-off setup, step 5 checks the machine, step 6 is the A4.1 smoke run, step 7 is the A4.2 full run,
-and step 8 copies results back. Do not start step 7 until steps 5 and 6 pass.
+As of 2026-12-23. This takes a bare Linux GPU machine to a running Phase 4 training job: about 1 hour of setup and
+checks, then a 40-minute smoke run (A4.1), then a ~16-hour full run (A4.2). Every command runs from the repository root
+unless it says otherwise. **Do not start step 9 until steps 7 and 8 pass.**
+
+| Step | What | Time | Stop if |
+|---|---|---|---|
+| 1 | Push the code from the laptop | 1 min | |
+| 2 | System prerequisites | 10–20 min | no GPU in `nvidia-smi` |
+| 3 | Clone the repository | 1 min | |
+| 4 | Python environment | 10–20 min | version check fails |
+| 5 | Download the model | 5 min | |
+| 6 | Generate the games | ~15 min | counts differ from 199 / 50 / 100 |
+| 7 | Verify the machine | ~10 min | any test fails |
+| 8 | A4.1 smoke run (one game) | ~40 min | return does not rise |
+| 9 | A4.2 full run | ~16 h | see step 10 |
+| 10 | Monitoring and troubleshooting | | |
+| 11 | Copy results back | 5 min | |
+
+## What you need
+
+| Item | Minimum | Notes |
+|---|---|---|
+| GPU | 24 GiB, bfloat16 (RTX 4090, A5000, L4 24 GB, A10G) | Settings were measured on an RTX 4090. A 16 GB T4 needs smaller batches (step 10). |
+| OS | Ubuntu 22.04 or 24.04 (any recent Linux with apt works with small changes) | |
+| Disk | 15 GB free | model ~5 GB, conda env ~8 GB, games 150 MB, checkpoints ~1 GB |
+| RAM | 32 GB | 128 TextWorld games run at once during rollouts |
+| Access | SSH, `sudo` for system packages | |
 
 ---
 
-## 0. On the laptop: get the code onto the remote
+## 1. Push the code (on the laptop)
 
-The Phase 4 code is in the `v0.0` branch, and `runs/` and `data/` are gitignored, so only code travels through git.
+The Phase 4 code lives on the `v0.0` branch. `data/` and `runs/` are gitignored, so only code travels through git;
+games are regenerated on the remote (step 6) and results are copied back (step 11).
 
 ```bash
+cd ~/Projects/FA_Exp_1
+git status                 # everything for Phase 4 committed?
 git push origin v0.0
 ```
 
-## 1. Remote prerequisites
+## 2. System prerequisites (on the remote)
 
-| Need | Check |
-|---|---|
-| NVIDIA driver + a CUDA GPU with ≥ 24 GiB | `nvidia-smi` |
-| System packages for TextWorld | `sudo apt install -y build-essential libffi-dev python3-dev curl git` |
-| conda | `conda --version` |
-| Disk: ~6 GB model cache, ~150 MB games, ~1 GB checkpoints and logs | `df -h ~` |
-| `tmux` (the full run takes ~16 h; it must survive SSH disconnects) | `tmux -V` |
-
-## 2. Code
+### 2.1 GPU driver
 
 ```bash
-# first time
-git clone https://github.com/shastripawas/agent-arena.git FA_Exp_1 && cd FA_Exp_1
+nvidia-smi
+```
+
+It should list the GPU and a driver version. If the command is missing:
+
+```bash
+sudo apt update
+sudo ubuntu-drivers install       # installs the recommended NVIDIA driver
+sudo reboot
+# after reconnecting:
+nvidia-smi
+```
+
+The driver must support the CUDA version PyTorch was built for. The laptop's torch 2.15.0 wheel uses CUDA 13.2
+(`torch.version.cuda`), which needs a recent driver. If `nvidia-smi` shows a lower "CUDA Version" than the wheel, update
+the driver, or install the torch wheel for an older CUDA (step 4.2).
+
+### 2.2 System packages
+
+```bash
+sudo apt update
+sudo apt install -y build-essential libffi-dev python3-dev curl git tmux rsync
+```
+
+TextWorld needs the first four to build games; `tmux` keeps training alive when SSH drops.
+
+### 2.3 Miniconda
+
+Skip if `conda --version` already works.
+
+```bash
+cd ~
+curl -LO https://repo.anaconda.com/miniconda/Miniconda3-latest-Linux-x86_64.sh
+bash Miniconda3-latest-Linux-x86_64.sh -b -p "$HOME/miniconda3"
+"$HOME/miniconda3/bin/conda" init bash
+exec bash                  # reload the shell so `conda` is on PATH
+conda --version
+```
+
+### 2.4 Optional: memory allocator setting
+
+Sequence lengths change with every micro-batch; this setting reduces GPU memory fragmentation.
+
+```bash
+echo 'export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True' >> ~/.bashrc
+source ~/.bashrc
+```
+
+## 3. Clone the repository
+
+```bash
+cd ~
+git clone https://github.com/shastripawas/agent-arena.git FA_Exp_1
+cd FA_Exp_1
 git checkout v0.0
-# later
-cd FA_Exp_1 && git fetch && git checkout v0.0 && git pull
-git log -1 --oneline        # note the commit; train_grpo.py records it in config.json
+git log -1 --oneline       # note this commit; train_grpo.py also records it in config.json
 ```
 
-## 3. Environment (you manage it; these are the commands)
+Later updates: `cd ~/FA_Exp_1 && git fetch && git checkout v0.0 && git pull`.
 
-**Workstation that already has the `fagent` env** (from Phases 2–3, with the fast kernels):
+## 4. Python environment
+
+### 4.1 Create the env
 
 ```bash
+conda create -n fagent python=3.11 -y
 conda activate fagent
-pip install -e .            # re-link the package in this checkout (cheap; picks up new modules)
-python -c "import torch, transformers, peft, textworld, fla, causal_conv1d; \
-print(torch.__version__, transformers.__version__, peft.__version__, textworld.__version__, torch.cuda.get_device_name())"
 ```
 
-Expected versions (laptop env, `requirements.lock`): torch 2.15.0, transformers 5.24.1, peft 0.22.0, textworld 1.7.0.
-A different minor version is fine if step 5 passes.
-
-**Fresh machine:**
+### 4.2 Install packages, pinned to the versions the tests passed with
 
 ```bash
-conda create -n fagent python=3.11 -y && conda activate fagent
-pip install -r requirements.txt
-pip install -e .
-# fast kernels for Qwen3.5's linear-attention layers: 5.5x faster training, same memory (handoffs/phase_3.md addendum)
+pip install "torch==2.15.0" "transformers==5.24.1" "peft==0.22.0" "accelerate==1.16.0" "textworld==1.7.0"
+pip install -r requirements.txt      # the rest (pyyaml, pytest, numpy); already-pinned packages stay
+pip install -e .                     # makes `import fagent` work from this checkout
+```
+
+If the driver is too old for the default torch wheel (step 2.1), install torch from the PyTorch index for a lower CUDA
+version first (see pytorch.org "Get started" for the exact `--index-url`), then run the remaining lines.
+
+### 4.3 Fast kernels for Qwen3.5's linear-attention layers
+
+Without them, everything works but training is about 5.5× slower: ~21–28 min per batch instead of ~10–11, so the
+16-hour budget gives ~40 batches instead of ~90 (handoffs/phase_3.md addendum).
+
+```bash
 pip install flash-linear-attention
-pip install causal-conv1d --no-build-isolation   # compiles; needs nvcc matching torch's CUDA version
+pip install causal-conv1d --no-build-isolation
 ```
 
-Without the kernels everything still runs, but a step takes ~21–28 min instead of ~10–11 min, so the 16 h budget
-gives ~40 batches instead of ~90.
-
-Optional: `export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` (put it in `~/.bashrc`). Sequence lengths change
-every micro-batch, and this reduces memory fragmentation.
-
-## 4. Model and games
+`causal-conv1d` may compile from source. That needs the CUDA compiler matching torch's CUDA version:
 
 ```bash
-# model (skip if the HF cache already has it; set HF_HOME first if the home disk is small)
-hf download Qwen/Qwen3.5-2B          # older huggingface_hub: huggingface-cli download Qwen/Qwen3.5-2B
+python -c "import torch; print(torch.version.cuda)"     # e.g. 13.2
+nvcc --version || conda install -y -c nvidia cuda-nvcc=13.2 cuda-toolkit=13.2   # use the version printed above
+pip install causal-conv1d --no-build-isolation
+```
 
-# games: regenerate from scratch. make_games.py SKIPS files that exist, so old games built before
-# only_last_action (2026-12-05) would silently survive. Move them aside first.
-[ -d data/games ] && mv data/games data/games.old_$(date +%Y%m%d)
-python scripts/make_games.py          # ~15 min, also checks every walkthrough wins
-ls data/games/level_1/train/*.z8 | wc -l    # 199 (200 minus excluded seed 1000183)
+### 4.4 Check the environment
+
+```bash
+python - <<'EOF'
+import torch, transformers, peft, accelerate, textworld
+print("torch", torch.__version__, "cuda", torch.version.cuda, "| gpu:", torch.cuda.get_device_name(0))
+print("transformers", transformers.__version__, "| peft", peft.__version__, "| textworld", textworld.__version__)
+print("bf16:", torch.cuda.is_bf16_supported())
+import fla, causal_conv1d; print("fast kernels: ok")
+import fagent; print("fagent:", fagent.__file__)
+EOF
+which tw-make
+```
+
+Expected: torch 2.15.0, transformers 5.24.1, peft 0.22.0, textworld 1.7.0, `bf16: True`, `fast kernels: ok`, `fagent`
+pointing into `~/FA_Exp_1/src`, and a path for `tw-make`.
+
+## 5. Download the model
+
+The model is public; no Hugging Face login is needed. If the home disk is small, point the cache elsewhere first.
+
+```bash
+# optional: export HF_HOME=/path/with/space/hf && echo "export HF_HOME=$HF_HOME" >> ~/.bashrc
+hf download Qwen/Qwen3.5-2B        # older huggingface_hub: huggingface-cli download Qwen/Qwen3.5-2B
+```
+
+## 6. Generate the games
+
+```bash
+python scripts/make_games.py       # level 1, all splits, ~15 min; checks every walkthrough wins
+ls data/games/level_1/train/*.z8 | wc -l    # 199  (200 seeds minus excluded seed 1000183)
 ls data/games/level_1/val/*.z8   | wc -l    # 50
 ls data/games/level_1/test/*.z8  | wc -l    # 100
 ```
 
-## 5. Check the machine (about 10 minutes)
+`make_games.py` skips files that already exist. On a machine that has an older `data/games` (built before
+`only_last_action`, 2026-12-05), move it aside first: `mv data/games data/games.old`.
+
+## 7. Verify the machine
+
+### 7.1 CPU tests (about 30 s)
 
 ```bash
-pytest -m "not gpu and not slow" -q                    # expect: 192 passed
-pytest tests/phase4_grpo/test_gpu.py -m gpu -s         # expect: 2 passed; NOTE THE PRINTED NUMBERS
+pytest -m "not gpu and not slow" -q
 ```
 
-What the two GPU tests print, and what to do with it:
+Expected: `192 passed, 6 deselected`.
+
+### 7.2 GPU tests (about 10 min)
+
+```bash
+pytest tests/phase4_grpo/test_gpu.py -m gpu -s
+```
+
+Expected: `2 passed`. **Copy the printed lines into the Phase 4 handoff.**
 
 | Test | Prints | Pass | If it fails |
 |---|---|---|---|
-| `test_batched_scoring_matches_per_turn` | mean and max \|diff\| between left-padded batch scoring and per-turn scoring | mean < 1e-2, max < 0.1 | **Stop.** Left padding is not handled correctly by the linear-attention layers; training log-probs would be wrong. Send me the numbers. |
-| `test_train_step_memory` (= T2.6 for Phase 4) | peak GiB, rollout s, update s for 8 games × G 8 at the 30-turn cap | finishes; first ratio ≈ 1.0 | OOM: lower memory via `--set micro_batch_tokens=2500` or `--set gen_batch=48` in steps 6–7, and tell me which half (rollout or update) ran out |
+| `test_batched_scoring_matches_per_turn` | mean and max \|diff\| between left-padded batch scoring and per-turn scoring | mean < 1e-2, max < 0.1 | **Stop.** Left padding is mishandled in the linear-attention layers, so training log-probs would be wrong. Send the numbers to the mentor. |
+| `test_train_step_memory` (T2.6 at the Phase 4 settings) | peak GiB, rollout seconds, update seconds for 8 games × G 8 at the 30-turn cap | finishes; first ratio within 0.001 of 1.0 | Out of memory: note whether it was during rollouts or the update, and use the smaller settings in step 10 for steps 8–9. |
 
-Copy the printed lines into the Phase 4 handoff (T2.6 is still listed as open).
+## 8. A4.1 smoke run: one game (about 40 min)
 
-## 6. A4.1 smoke run: one game (about 40 min)
+Purpose: prove the whole chain (rollouts → advantages → loss → LoRA → behaviour) works on the real model before spending
+16 hours. Game **1000062**: in the Phase 3 signal check, 4 of 8 baseline rollouts won within 30 turns, so every group has
+signal and there is room to improve.
 
-Game **1000062**: in the Phase 3 signal check, 4 of 8 baseline rollouts won within 30 turns, so a group has signal and
-there is room to improve.
+### 8.1 Start it
 
 ```bash
 tmux new -s a41
 conda activate fagent
+cd ~/FA_Exp_1
 python scripts/train_grpo.py --run-id smoke_A41 --game-seed 1000062 \
   --set games_per_step=1 --set group_size=16 --set minibatches=1 \
   --set total_batches=20 --set val_every=1000 --set checkpoint_every=5 \
   2>&1 | tee runs_smoke_A41.log
-# detach: Ctrl-b d      reattach: tmux attach -t a41
 ```
 
-Each batch is 16 episodes of the same game with one update (on-policy, ratio = 1, as decided).
+Detach with `Ctrl-b d`; reattach with `tmux attach -t a41`. Each batch is 16 episodes of the same game with one update
+(on-policy: ratio = 1, decided 2026-12-22).
 
-**Watch it** (any shell, while it runs):
+### 8.2 Watch it
+
+Save this once as `~/watch.py`; it works for any run:
 
 ```bash
-python - <<'EOF'
-import json
-for ln in open("runs/smoke_A41/metrics.jsonl"):
+cat > ~/watch.py <<'EOF'
+import json, sys
+path = f"runs/{sys.argv[1]}/metrics.jsonl"
+for ln in open(path):
     r = json.loads(ln)
-    if r["kind"] != "train": continue
-    print(f"{r['batch']:>3} return {r['mean_return']:.3f} win {r['win_rate']:.2f} invalid {r['invalid_rate']:.3f} "
-          f"zero-var {r['frac_zero_variance']:.2f} nll {r['token_nll'] or 0:.3f} ratio1 {r.get('upd_first_ratio_mean', 1):.4f} "
-          f"gnorm {r.get('upd_grad_norm', 0):.3f} roll {r['rollout_s']}s upd {r['update_s']}s")
+    if r["kind"] == "val":
+        print(f"    VAL  batch {r['batch']}: win {r['win_rate']:.3f}  invalid {r['invalid_rate']:.3f}")
+        continue
+    print(f"{r['batch']:>3} ret {r['mean_return']:.3f} win {r['win_rate']:.2f} inv {r['invalid_rate']:.3f} "
+          f"zvar {r['frac_zero_variance']:.2f} nll {r['token_nll'] or 0:.3f} "
+          f"ratio1 {r.get('upd_first_ratio_mean', 1):.4f} clip {r.get('upd_last_clip_frac', 0):.3f} "
+          f"kl {r.get('upd_approx_kl', 0):.4f} gnorm {r.get('upd_grad_norm', 0):.3f} "
+          f"roll {r['rollout_s']}s upd {r['update_s']}s")
 EOF
+python ~/watch.py smoke_A41
 ```
 
-**Pass:** mean return clearly rises above where it starts (about 0.45 at the start: half the rollouts win), e.g. the
-mean of batches 16–20 is well above that of batches 1–5, and the win rate heads toward 0.8 or more. That proves the
-whole chain (rollouts → advantages → loss → LoRA → behaviour) works on the real model.
+### 8.3 Pass rule
 
-**Also test a real resume** (BUILD_PLAN §6, open since Phase 3): after batch 10 (a checkpoint is written at 5, 10, 15, 20),
-press Ctrl-C, then run exactly the same command again. It must print `resuming smoke_A41` and continue at batch 11 with no
-duplicate batch lines in `metrics.jsonl`.
+The mean return starts near 0.45 (half the rollouts win). It passes when the mean of batches 16–20 is clearly above the
+mean of batches 1–5, and the win rate heads toward 0.8 or more.
 
-**If it is flat after 20 batches,** look before changing anything, in this order:
+### 8.4 Test a real resume
+
+A real restore on the target machine has been open since Phase 3 (BUILD_PLAN §6). Checkpoints are written at batches
+5, 10, 15 and 20.
+
+1. After batch 10's line appears, press `Ctrl-C` in the tmux window.
+2. Run exactly the same command again.
+3. It must print `resuming smoke_A41` and continue at batch 11; `python ~/watch.py smoke_A41` must show each batch once.
+
+### 8.5 If the return stays flat
+
+Look before changing anything, in this order:
 
 | Look at | Meaning | Next |
 |---|---|---|
-| `ratio1` far from 1.0000 | old and new log-probs disagree before any update | **Stop.** A scoring bug; send me the log |
-| `zero-var` = 1.00 on most batches | every group all won or all lost: no signal | pick another mixed game (1000037, 1000085, 1000122) |
-| `gnorm` ≈ 0 | advantages or gradients not reaching the adapter | send me the log |
-| all of the above look normal | learning rate too small for 20 updates | new run id with `--set lr=3e-5` |
+| `ratio1` not 1.0000 | old and new log-probs disagree before any update | **Stop**: scoring bug; send the log |
+| `zvar` 1.00 on most batches | every group all won or all lost: no signal | another mixed game: 1000037, 1000085 or 1000122 |
+| `gnorm` near 0 | gradients are not reaching the adapter | send the log |
+| all of the above normal | learning rate too small for 20 updates | new run id with `--set lr=3e-5` |
 
-Training does not save trajectories (the metrics file is the record). To read what the trained model does, run an
-evaluation with the trained adapter after step 8. That needs an `--adapter` option for `run_eval.py`, which I add before A4.3.
+## 9. A4.2 full run (about 16 h)
 
-## 7. A4.2 full run (about 16 h)
-
-Only after step 6 passes.
+### 9.1 Start it
 
 ```bash
 tmux new -s grpo
 conda activate fagent
+cd ~/FA_Exp_1
 python scripts/train_grpo.py --run-id grpo_A 2>&1 | tee -a runs_grpo_A.log
 ```
 
-Settings: `configs/train_grpo.yaml` as committed: 90 batches of 16 games × G 8, 30-turn cap, 96 reply tokens, 2 updates
-per batch, std floor 0.1, clip 0.2, lr 1e-5 (or what A4.1 showed works; pass it with `--set lr=...` and note it).
-Validation every 5 batches on 50 val games (cap 50, 256 tokens), ~4 min each.
+If A4.1 needed a different learning rate, add `--set lr=<value>`; it is recorded in `runs/grpo_A/config.json`.
 
-**If it stops** (crash, reboot, SSH loss outside tmux): run exactly the same command. It resumes from `runs/grpo_A/ckpt`
-(written every 5 batches and every 30 min), drops any metrics lines after that checkpoint, and replays the same games.
+Settings come from `configs/train_grpo.yaml`:
 
-**Watch:** the step 6 script with `smoke_A41` replaced by `grpo_A`, plus the validation lines:
+| Setting | Value |
+|---|---|
+| Batches | 90, each 16 games × G 8 = 128 episodes |
+| Turn cap / reply cap (training) | 30 turns / 96 tokens |
+| Updates per batch | 2 (2 minibatches × 1 epoch) |
+| Advantage std floor / clip | 0.1 / 0.2 |
+| Learning rate | 1e-5 (AdamW on LoRA weights only) |
+| Validation | every 5 batches, 50 val games, 50-turn cap, 256 tokens (~4 min) |
+| Checkpoints | every 5 batches, every 30 min, after each validation; best-on-val kept in `runs/grpo_A/best/` |
+
+### 9.2 If it stops
+
+Crash, reboot, or `Ctrl-C`: run exactly the same command. It resumes from `runs/grpo_A/ckpt`, drops any metrics lines
+written after that checkpoint, and replays the same training games, because each batch's games depend only on the seed and
+batch number.
+
+### 9.3 Early stopping
+
+Allowed (decided 2026-12-06): if 3 validations in a row (15 batches) do not beat the best val win rate, press `Ctrl-C`.
+The best-on-val checkpoint is already in `runs/grpo_A/best/`. The unused GPU time stays available for Phase 5.
+
+## 10. Monitoring and troubleshooting
+
+Check with `python ~/watch.py grpo_A` a few times per hour at first, then every few hours.
+
+| Signal (watch.py column) | Healthy | Act when | Action |
+|---|---|---|---|
+| `ratio1` | 1.0000 ± 0.001 | any drift | stop: scoring bug |
+| `clip` (second update) | < 0.1 | stays > 0.2, or `kl` keeps climbing | restart from `best/` with `--set minibatches=1` (decided fallback) |
+| `nll` (≈ token entropy) | slow decline | collapses toward 0 within a few batches | stop: rollouts becoming identical |
+| `zvar` | 0.2–0.4 early | rises toward 1.0 | train games memorised (all groups all-win); watch val, consider early stop |
+| `inv` | falls | rises | stop: sign or advantage bug |
+| VAL win | rises, then flattens | 3 validations without a new best | early stop (9.3) |
+
+Reference: the untrained model's test win rate is 0.63 at the 30-turn cap and 0.74 [0.65, 0.83] at the 50-turn
+evaluation cap (`runs/llm_baseline_v2`). Val is a different game set, so compare val with its own first value.
+
+**Errors**
+
+| Error | Fix |
+|---|---|
+| `torch.cuda.OutOfMemoryError` during rollouts | `--set gen_batch=48` (or 32; speed per turn is almost the same at 32) |
+| `torch.cuda.OutOfMemoryError` during the update | `--set micro_batch_tokens=2500` |
+| A 16 GB GPU (T4) | `--set gen_batch=32 --set micro_batch_tokens=1500`, set `dtype: float16` in `configs/model.yaml`; measure with step 7.2 first |
+| `FileNotFoundError` naming game files | step 6 did not finish; re-run `python scripts/make_games.py` |
+| `tw-make not on PATH` | the `fagent` env is not active: `conda activate fagent` |
+| Warning that the fast path for linear attention is not available | step 4.3 failed; check `import fla, causal_conv1d` |
+| Run continues from the wrong place | each run id has its own `runs/<id>/ckpt`; use a new `--run-id` to start fresh |
+
+`--set` overrides change only that run; record any you use in the handoff.
+
+## 11. Copy results back (on the laptop)
 
 ```bash
-grep '"kind": "val"' runs/grpo_A/metrics.jsonl | python -c "
-import sys, json
-for ln in sys.stdin:
-    r = json.loads(ln); print(r['batch'], 'val win', round(r['win_rate'], 3), 'invalid', round(r['invalid_rate'], 3))"
+cd ~/Projects/FA_Exp_1
+rsync -avz <user>@<remote>:FA_Exp_1/runs/smoke_A41 <user>@<remote>:FA_Exp_1/runs/grpo_A runs/
+rsync -avz <user>@<remote>:FA_Exp_1/runs_smoke_A41.log <user>@<remote>:FA_Exp_1/runs_grpo_A.log .
 ```
 
-| Signal | Healthy | Act when |
-|---|---|---|
-| `ratio1` | 1.0000 ± 0.001 | any drift: stop, scoring bug |
-| `upd_clip_frac` (second update) | < 0.1 | stays > 0.2, or `upd_approx_kl` keeps climbing → restart from `best/` with `--set minibatches=1` (decided fallback) |
-| `nll` (≈ token entropy) | slow decline | collapses toward 0 within a few batches → rollouts becoming identical; stop and tell me |
-| `zero-var` | 0.2–0.4 early | rises toward 1.0 → the train games are being memorised (all groups all-win) |
-| `invalid` | falls | rises → the loss sign or advantages are wrong; stop |
-| val win rate | rises, then flattens | **early stop allowed**: if 3 validations in a row (15 batches) do not beat the best, press Ctrl-C. `runs/grpo_A/best/` holds the best-on-val checkpoint |
+Record for the Phase 4 handoff:
 
-Reference points: val is a different game set from test, but the test win rate at the 30-turn cap was 0.63 and at the
-50-turn evaluation cap 0.74 [0.65, 0.83] (`runs/llm_baseline_v2`).
+- the step 7.2 GPU test output (closes T2.6);
+- the A4.1 curve and whether the resume test passed;
+- the wall-clock split between rollouts and updates (`rollout_s`, `update_s` in `metrics.jsonl`);
+- every `--set` used and why;
+- GPU hours used;
+- the commit hash from step 3.
 
-## 8. Copy results back
-
-```bash
-# on the laptop
-rsync -avz <remote>:FA_Exp_1/runs/smoke_A41 <remote>:FA_Exp_1/runs/grpo_A runs/
-rsync -avz <remote>:FA_Exp_1/runs_smoke_A41.log <remote>:FA_Exp_1/runs_grpo_A.log .
-```
-
-Also note for the handoff: the GPU test numbers from step 5, the wall-clock split (`rollout_s` vs `update_s`), any `--set`
-used, and GPU hours.
-
-**Next:** A4.3 evaluates `runs/grpo_A/best` on the 100 test games. `scripts/run_eval.py` cannot load a trained
-adapter yet; I add that before A4.3. Training does not need it.
+A4.3 (the test-set evaluation of `runs/grpo_A/best`) needs an `--adapter` option in `scripts/run_eval.py`, which does not
+exist yet. Training does not need it.
