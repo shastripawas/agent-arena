@@ -143,3 +143,34 @@ On a T4 (no bfloat16, ~13 GiB usable): B_gen about 32, micro-batch about 1.5k to
 1. On the workstation: install `flash-linear-attention` and `causal-conv1d`, re-run `scripts/memory_sweep.py`, run T2.6; update the budget if the kernels change the numbers.
 2. Scaffold Phase 4 (`train/advantages.py`, `train/loss.py`, `train/grpo.py`, `configs/train_grpo.yaml` with `max_turns: 30`); overview first.
 3. A4.1 smoke run on one train game; confirm a real checkpoint restore on the target machine.
+
+## Addendum (2026-12-06): re-sweep with fast kernels
+
+`flash-linear-attention` and `causal-conv1d` were installed on the workstation and `scripts/memory_sweep.py` was re-run.
+Peak memory did not change; speed did.
+
+| Measure | Before kernels | After kernels |
+|---|---|---|
+| Generate, B 64 (s per call / s per turn) | 10.02 / 0.157 | 8.15 / 0.127 |
+| Generate, B 32 | 5.97 / 0.187 | 4.22 / 0.132 |
+| Training, 3 sequences (tokens/s) | 1,555 | **8,595** |
+| Peak GiB (gen B 64 / train 3.7k tokens) | 16.86 / 17.82 | 16.86 / 17.82 |
+
+- The OOM at B ≥ 96 is the MLP's intermediate tensor during prefill, B × prompt length × 24,576 bytes: exactly 5.52 GB at
+  B 128 with 1,756-token prompts. The kernels do not touch it. A larger batch would not help anyway: s per turn is almost
+  the same at B 32 and B 64. Generate batch stays at **64**.
+
+**Updated time per step (K 16 × G 8, 30-turn cap)**
+
+| Part | Time |
+|---|---|
+| Rollouts: ~2,670 turns, 2 calls of 64 per round (simulated) | ~6.0 min |
+| Training: ~1.9M tokens at ~6.5–8.6k tokens/s | ~3.7–5 min |
+| **Step** | **~10–11 min → ~5.5 steps per GPU-hour** |
+
+Rollouts are now ~60% of the step.
+
+**Updated Phase 4 plan within the approved 20 h:** 16 h of training ≈ **~90 rollout batches**, ~11,500 episodes, ~1,440 game
+draws, about 7 passes over the 199 train games (~58 episodes per game). With this many passes, memorising the train games
+is now the main risk. Watch val win rate every 5 batches and keep the best-on-val checkpoint. Stopping early once val
+stops improving is allowed and saves budget for Phase 5. The memory settings are unchanged.

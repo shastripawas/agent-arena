@@ -1,0 +1,28 @@
+# GRPO training settings, Phase 4 (option A: episode-level advantage).
+# Decisions: DECISIONS.md 2026-12-06 (K, G, caps, memory) and 2026-12-22 (updates per batch, std floor).
+# Values below are the A4.2 run. The A4.1 smoke run overrides: minibatches 1, one game.
+
+# --- Rollouts -------------------------------------------------------------------------------
+games_per_step: 16        # K: train games sampled per rollout batch
+group_size: 8             # G: rollouts per game (model.yaml's group_size is only for T2.6)
+max_turns: 30             # training turn cap (evaluation stays at 50)
+max_new_tokens: 96        # reply cap in training rollouts (evaluation keeps 256)
+gen_batch: 64             # sequences per generate call (4090; about 32 on a T4)
+
+# --- Update ---------------------------------------------------------------------------------
+micro_batch_tokens: 3500  # max padded tokens per forward/backward (4090; about 1500 on a T4)
+minibatches: 2            # optimiser steps per rollout batch (A4.1: 1). Each token is used once.
+epochs: 1                 # passes over each rollout batch. Keep 1 (DECISIONS.md 2026-12-22)
+clip_eps: 0.2             # PPO clip range
+std_floor: 0.1            # floor on the group std in the advantage
+lr: 1.0e-5                # AdamW on LoRA weights only; starting value, check in A4.1
+weight_decay: 0.0
+max_grad_norm: 1.0        # gradient-norm clip per optimiser step
+
+# --- Run ------------------------------------------------------------------------------------
+total_batches: 90         # rollout batches (~16 h on the 4090 at ~10-11 min each)
+val_every: 5              # batches between validation runs (val split, cap 50, 1 rollout per game)
+val_games: 50
+checkpoint_every: 5       # batches between checkpoints (also on every val improvement)
+checkpoint_minutes: 30    # and at least this often by wall-clock time
+seed: 0                   # game sampling and rollouts; the training-game sequence follows from it

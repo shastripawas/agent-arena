@@ -274,3 +274,60 @@ def load_model_config(root: Path | None = None) -> ModelConfig:
     path = (root or config_dir()) / "model.yaml"
     with open(path, encoding="utf-8") as f:
         return model_from_dict(yaml.safe_load(f), where=str(path))
+
+
+@dataclass(frozen=True)
+class TrainConfig:
+    """GRPO training settings (`configs/train_grpo.yaml`)."""
+
+    games_per_step: int
+    group_size: int
+    max_turns: int
+    max_new_tokens: int
+    gen_batch: int
+    micro_batch_tokens: int
+    minibatches: int
+    epochs: int
+    clip_eps: float
+    std_floor: float
+    lr: float
+    weight_decay: float
+    max_grad_norm: float
+    total_batches: int
+    val_every: int
+    val_games: int
+    checkpoint_every: int
+    checkpoint_minutes: float
+    seed: int
+
+
+def train_from_dict(d: dict[str, Any], where: str = "train config") -> TrainConfig:
+    """Build a TrainConfig from a parsed YAML mapping, checking keys, types and ranges."""
+    ints = {
+        k: _require_int(d, k, where, lo)
+        for k, lo in (
+            ("games_per_step", 1), ("group_size", 1), ("max_turns", 1), ("max_new_tokens", 1),
+            ("gen_batch", 1), ("micro_batch_tokens", 1), ("minibatches", 1), ("epochs", 1),
+            ("total_batches", 1), ("val_every", 1), ("val_games", 1), ("checkpoint_every", 1), ("seed", 0),
+        )
+    }
+    floats = {}
+    for key, lo, hi, open_lo in (
+        ("clip_eps", 0.0, 1.0, True), ("std_floor", 0.0, 10.0, True), ("lr", 0.0, 1.0, True),
+        ("weight_decay", 0.0, 1.0, False), ("max_grad_norm", 0.0, 1e6, True), ("checkpoint_minutes", 0.0, 1e6, True),
+    ):
+        v = d.get(key)
+        ok = not isinstance(v, bool) and isinstance(v, (int, float)) and (lo < v if open_lo else lo <= v) and v <= hi
+        if not ok:
+            raise ValueError(f"{where}: '{key}' must be a number in {'(' if open_lo else '['}{lo}, {hi}]")
+        floats[key] = float(v)
+    if ints["games_per_step"] % ints["minibatches"]:
+        raise ValueError(f"{where}: games_per_step must be divisible by minibatches (whole groups per minibatch)")
+    return TrainConfig(**ints, **floats)
+
+
+def load_train(root: Path | None = None) -> TrainConfig:
+    """Load `configs/train_grpo.yaml`."""
+    path = (root or config_dir()) / "train_grpo.yaml"
+    with open(path, encoding="utf-8") as f:
+        return train_from_dict(yaml.safe_load(f), where=str(path))

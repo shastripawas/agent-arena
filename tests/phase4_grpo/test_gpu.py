@@ -1,0 +1,89 @@
+"""Phase 4 on the real model (GPU only): batched scoring agrees with per-turn scoring, and one
+real training step fits in memory (T2.6 for the Phase 4 settings). Run on the workstation:
+
+    pytest tests/phase4_grpo/test_gpu.py -m gpu -s
+"""
+
+from dataclasses import replace
+
+import pytest
+
+torch = pytest.importorskip("torch")
+
+pytestmark = pytest.mark.gpu
+
+
+def _real(level1):
+    if not torch.cuda.is_available():
+        pytest.skip("needs a CUDA GPU")
+    from fagent.agent.llm_policy import LLMPolicy
+    from fagent.model.load import attach_lora, load_model_and_tokenizer
+    from fagent.utils.config import load_model_config
+
+    cfg = load_model_config()
+    torch.manual_seed(cfg.seed)
+    model, tok = load_model_and_tokenizer(cfg)
+    model = attach_lora(model, cfg)
+    return model, tok, LLMPolicy(model, tok, cfg), cfg
+
+
+def _rollout_cfg(tok, max_turns):
+    from fagent.rollout.runner import RolloutConfig
+    from fagent.utils.config import load_prompt, load_reward
+
+    return RolloutConfig(prompt=load_prompt(), max_turns=max_turns, level=1,
+                         count_tokens=lambda s: len(tok(s, add_special_tokens=False).input_ids), reward=load_reward())
+
+
+def test_batched_scoring_matches_per_turn(level1, game_cache):
+    """Left-padded batch scoring (score_items) equals unpadded action_logprobs on real rollouts.
+    This checks left padding through Qwen3.5's linear-attention layers. Prints the differences."""
+    from fagent.model.logprobs import action_logprobs
+    from fagent.rollout.batched import play_groups
+    from fagent.train.grpo import TurnItem, score_items
+
+    model, tok, policy, cfg = _real(level1)
+    seed = level1.splits["train"].start
+    with torch.no_grad():
+        groups = play_groups(policy, [(seed, game_cache(level1, seed))], 8, _rollout_cfg(tok, 3), 50,
+                             gen_batch=8, max_new_tokens=96)
+        turns = [t for e in groups[0] for t in e.turns if t.action_token_ids][:8]
+        items = [TurnItem(policy.encode_prompt(t.prompt).tolist(), list(t.action_token_ids), 0.0, 0) for t in turns]
+        logp, mask = score_items(model, items, tok.pad_token_id)
+        diffs = []
+        for k, it in enumerate(items):
+            ref = action_logprobs(model, torch.tensor(it.prompt_ids), torch.tensor(it.action_ids))
+            diffs.append((logp[k, mask[k]].float().cpu() - ref.float().cpu()).abs())
+    d = torch.cat(diffs)
+    print(f"\nbatched vs per-turn log-probs over {d.numel()} tokens: mean |diff| {d.mean():.2e}, max {d.max():.2e}, "
+          f"ratio exp(max) {d.max().exp():.4f}")
+    assert d.mean() < 1e-2 and d.max() < 0.1
+
+
+def test_train_step_memory(level1, game_cache):
+    """T2.6 at the Phase 4 settings: one train_step with 8 games x G 8 (= one generate batch of 64)
+    at the 30-turn cap, micro-batches of 3.5k tokens. Prints peak memory and timings for the handoff."""
+    from fagent.envs.games import game_paths
+    from fagent.train.grpo import GrpoSetup, games_for_batch, train_step
+    from fagent.utils.config import load_train
+    from pathlib import Path
+
+    model, tok, policy, cfg = _real(level1)
+    tcfg = replace(load_train(), games_per_step=8, minibatches=2)
+    try:
+        train_games = game_paths(level1, "train", Path("data/games"))
+    except FileNotFoundError:
+        pytest.skip("generate data/games first (scripts/make_games.py)")
+    setup = GrpoSetup(model=model, tokenizer=tok, policy=policy, train_games=train_games, val_games=[],
+                      train_rollout=_rollout_cfg(tok, tcfg.max_turns), val_rollout=_rollout_cfg(tok, 50),
+                      env_max_steps=50, val_max_new_tokens=cfg.max_new_tokens)
+    opt = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad], lr=tcfg.lr)
+    torch.cuda.reset_peak_memory_stats()
+    row = train_step(setup, opt, games_for_batch(train_games, 8, tcfg.seed, 1), tcfg)
+    gib = 1024**3
+    print(f"\npeak {torch.cuda.max_memory_allocated() / gib:.2f} GiB of "
+          f"{torch.cuda.get_device_properties(0).total_memory / gib:.1f} | rollout {row['rollout_s']} s, "
+          f"update {row['update_s']} s | {row['n_items']} turns trained | first ratio {row.get('upd_first_ratio_mean')}")
+    print({k: v for k, v in row.items() if not isinstance(v, (list, dict))})
+    if row["upd_n_updates"]:
+        assert abs(row["upd_first_ratio_mean"] - 1.0) < 1e-3

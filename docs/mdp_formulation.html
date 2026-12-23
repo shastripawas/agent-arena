@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>The project as a POMDP, in token terms</title>
+<style>
+  :root { --ink:#1d232b; --muted:#5b6673; --line:#d6dbe1; --hidden:#eef0f3; --blue:#2f6db5; --green:#2e8a57; --red:#b5432f; --amber:#a86a10; }
+  body { font: 16px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); max-width: 980px; margin: 2.5rem auto; padding: 0 1.25rem; }
+  h1 { font-size: 1.7rem; margin-bottom: .2rem; }
+  h2 { font-size: 1.3rem; margin-top: 2.6rem; border-bottom: 1px solid var(--line); padding-bottom: .3rem; }
+  h3 { font-size: 1.08rem; margin-top: 1.8rem; }
+  .sub { color: var(--muted); margin-top: 0; }
+  .eq { font-family: "STIX Two Math", "Cambria Math", Georgia, serif; font-size: 1.05rem; background: #f7f8fa; border-left: 3px solid var(--blue); padding: .55rem .9rem; margin: .8rem 0; overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; margin: .8rem 0; font-size: .95rem; }
+  th, td { border: 1px solid var(--line); padding: .4rem .6rem; text-align: left; vertical-align: top; }
+  th { background: #f3f5f7; }
+  code { font-size: .9em; background: #f3f5f7; padding: 0 .25em; border-radius: 3px; }
+  .note { border: 1px solid #e7d4a8; background: #fdf8ec; padding: .6rem .9rem; border-radius: 4px; }
+  .fix { border: 1px solid #c9dcef; background: #f3f8fd; padding: .6rem .9rem; border-radius: 4px; margin: .6rem 0; }
+  figure { margin: 1.2rem 0; }
+  figcaption { color: var(--muted); font-size: .9rem; margin-top: .3rem; }
+  svg text { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+  .k { font-style: italic; }
+  pre { background:#f7f8fa; padding:.6rem .8rem; overflow-x:auto; font-size:.85rem; }
+</style>
+</head>
+<body>
+
+<h1>The project as a POMDP, in token terms</h1>
+<p class="sub">Foundation Agent: what the agent sees, what it does, and what it is rewarded for, from single tokens up to a training batch. Matches the code as of the Phase 3 handoff (2026-12-06).</p>
+
+<h2>0. Four corrections to the informal picture</h2>
+
+<div class="fix"><b>1. The action is the whole reply, not the 5–6 command tokens.</b> The model writes free thinking, then a <code>COMMAND:</code> line, then end-of-turn tokens. All of it is the action, and every token of it has a log-probability that training will push up or down. In the example below, turn 0 is 47 tokens, and "go north" is about 3 of them. The command is a deterministic function of the action: <span class="k">c<sub>t</sub> = parse(a<sub>t</sub>)</span>.</div>
+
+<div class="fix"><b>2. The next prompt is rebuilt, not appended.</b> The history keeps only <i>(command, observation)</i> pairs. The thinking is dropped, the "Now:" section and the valid-command list are replaced, and the oldest turns fall out once the history passes 1,500 tokens. So the prompt for turn <span class="k">t+1</span> does not extend the prompt for turn <span class="k">t</span> plus its reply. That is why log-probs are recomputed turn by turn (decided 2026-12-06).</div>
+
+<div class="fix"><b>3. Reward is given every turn, not only at the end.</b> Every turn gets <span class="k">r<sub>t</sub></span>: the score gain divided by the maximum score, minus 0.02 if the turn was invalid. At level 1, 93% of games have <span class="k">max_score</span> = 1 and score only on the winning move. That move is also the last turn, so the reward <i>looks</i> like an end-of-episode reward. The other 7% have one intermediate point that arrives mid-episode. A turn is never rewarded for merely being valid: valid turns without a score gain get exactly 0.</div>
+
+<div class="fix"><b>4. "Invalid" covers two cases, and only one of them touches the game.</b> (a) No <code>COMMAND:</code> line: the game is not stepped, the hidden state stays the same, and the agent is shown a fixed feedback message. (b) A command that is not on that turn's valid list: it <i>is</i> sent to the game, which usually answers something like "You can't see any such thing." and leaves the state unchanged. Both cases cost a turn and −0.02.</div>
+
+<h2>1. Notation</h2>
+<table>
+<tr><th>Symbol</th><th>Meaning</th><th>In the code</th></tr>
+<tr><td><span class="k">V</span></td><td>The tokenizer's vocabulary (about 248k tokens for Qwen3.5)</td><td>tokenizer</td></tr>
+<tr><td><span class="k">g</span></td><td>One game, set by its seed (train 1,000,000–1,000,199)</td><td><code>game_seed</code></td></tr>
+<tr><td><span class="k">s<sub>t</sub></span></td><td>TextWorld's full world state before turn <span class="k">t</span>: where the player and every object are, what is open, closed or locked, inventory, which quest facts hold, score</td><td>inside TextWorld, never shown</td></tr>
+<tr><td><span class="k">o<sub>t</sub></span></td><td>The game's text reply that the agent sees before turn <span class="k">t</span> (cleaned)</td><td><code>observation</code></td></tr>
+<tr><td><span class="k">A(s<sub>t</sub>)</span></td><td>The admissible (valid) command list for that state</td><td><code>info["admissible_commands"]</code></td></tr>
+<tr><td><span class="k">h<sub>t</sub></span></td><td>The history: (command, observation) pairs of turns 0…t−1, oldest dropped past the 1,500-token budget</td><td><code>History.render</code></td></tr>
+<tr><td><span class="k">x<sub>t</sub> ∈ V<sup>*</sup></span></td><td>The prompt tokens for turn <span class="k">t</span>: chat template applied to [system + format rules] and [goal, <span class="k">h<sub>t</sub></span>, <span class="k">o<sub>t</sub></span>, <span class="k">A(s<sub>t</sub>)</span>]</td><td><code>build_prompt</code> → <code>encode_prompt</code></td></tr>
+<tr><td><span class="k">a<sub>t</sub> = (y<sub>t</sub><sup>1</sup>, …, y<sub>t</sub><sup>L<sub>t</sub></sup>)</span></td><td>The reply tokens, <span class="k">L<sub>t</sub></span> ≤ 96 in training (256 in evaluation)</td><td><code>action_token_ids</code></td></tr>
+<tr><td><span class="k">c<sub>t</sub> = parse(a<sub>t</sub>)</span></td><td>The command string, or None</td><td><code>parse_command</code></td></tr>
+<tr><td><span class="k">π<sub>θ</sub></span></td><td>The model with LoRA weights <span class="k">θ</span>, sampling at temperature 1, top-p 1, top-k off</td><td><code>LLMPolicy.act</code></td></tr>
+<tr><td><span class="k">T<sub>max</sub></span></td><td>Turn cap: 30 in training, 50 in evaluation</td><td><code>max_turns</code></td></tr>
+</table>
+
+<h2>2. The diagram: one episode, three turns</h2>
+<p>This is a real winning episode from <code>llm_baseline_v2</code> (goal: "Eat the stick of butter."). The grey band is what the agent never sees. Everything below the dashed line is text or tokens the model actually receives or produces.</p>
+
+<figure>
+<svg viewBox="0 0 1110 560" width="100%" role="img" aria-label="Turn-by-turn diagram of hidden states, observations, prompts, actions and rewards">
+  <defs>
+    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#44505c"/></marker>
+    <marker id="arb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2f6db5"/></marker>
+    <marker id="arg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#a86a10"/></marker>
+  </defs>
+  <!-- hidden band -->
+  <rect x="0" y="20" width="1110" height="105" fill="#eef0f3"/>
+  <text x="10" y="42" font-size="13" fill="#5b6673" font-weight="600">HIDDEN</text>
+  <text x="10" y="60" font-size="12" fill="#5b6673">world state s<tspan baseline-shift="sub" font-size="9">t</tspan></text>
+  <line x1="0" y1="135" x2="1110" y2="135" stroke="#8a949e" stroke-dasharray="6 5"/>
+  <text x="1100" y="150" font-size="11" fill="#8a949e" text-anchor="end">observation boundary: only text below this line reaches the model</text>
+
+  <!-- row labels -->
+  <text x="10" y="195" font-size="12" fill="#5b6673">observation o<tspan baseline-shift="sub" font-size="9">t</tspan></text>
+  <text x="10" y="285" font-size="12" fill="#5b6673">prompt x<tspan baseline-shift="sub" font-size="9">t</tspan> (tokens)</text>
+  <text x="10" y="375" font-size="12" fill="#5b6673">action a<tspan baseline-shift="sub" font-size="9">t</tspan> (reply tokens)</text>
+  <text x="10" y="465" font-size="12" fill="#5b6673">reward r<tspan baseline-shift="sub" font-size="9">t</tspan></text>
+
+  <!-- hidden states -->
+  <g font-size="12">
+    <rect x="170" y="45" width="150" height="62" rx="6" fill="#fff" stroke="#8a949e"/>
+    <text x="245" y="66" text-anchor="middle" font-weight="600">s₀</text>
+    <text x="245" y="83" text-anchor="middle" fill="#5b6673">player south of shower,</text>
+    <text x="245" y="98" text-anchor="middle" fill="#5b6673">butter on shower floor</text>
+
+    <rect x="430" y="45" width="150" height="62" rx="6" fill="#fff" stroke="#8a949e"/>
+    <text x="505" y="66" text-anchor="middle" font-weight="600">s₁</text>
+    <text x="505" y="83" text-anchor="middle" fill="#5b6673">player in shower,</text>
+    <text x="505" y="98" text-anchor="middle" fill="#5b6673">butter on floor</text>
+
+    <rect x="690" y="45" width="150" height="62" rx="6" fill="#fff" stroke="#8a949e"/>
+    <text x="765" y="66" text-anchor="middle" font-weight="600">s₂</text>
+    <text x="765" y="83" text-anchor="middle" fill="#5b6673">butter in inventory</text>
+    <text x="765" y="98" text-anchor="middle" fill="#5b6673">score 0 / 1</text>
+
+    <rect x="950" y="45" width="150" height="62" rx="6" fill="#fff" stroke="#2e8a57" stroke-width="2"/>
+    <text x="1025" y="66" text-anchor="middle" font-weight="600">s₃ (terminal)</text>
+    <text x="1025" y="83" text-anchor="middle" fill="#5b6673">butter eaten, won</text>
+    <text x="1025" y="98" text-anchor="middle" fill="#5b6673">score 1 / 1</text>
+  </g>
+
+  <!-- observations -->
+  <g font-size="12">
+    <rect x="170" y="170" width="150" height="45" rx="6" fill="#fff" stroke="#44505c"/>
+    <text x="245" y="190" text-anchor="middle">o₀: opening room text</text>
+    <text x="245" y="206" text-anchor="middle" fill="#5b6673">(only this room)</text>
+    <rect x="430" y="170" width="150" height="45" rx="6" fill="#fff" stroke="#44505c"/>
+    <text x="505" y="190" text-anchor="middle">o₁: "-= Shower =- …</text>
+    <text x="505" y="206" text-anchor="middle">stick of butter on floor"</text>
+    <rect x="690" y="170" width="150" height="45" rx="6" fill="#fff" stroke="#44505c"/>
+    <text x="765" y="190" text-anchor="middle">o₂: "You pick up</text>
+    <text x="765" y="206" text-anchor="middle">the stick of butter"</text>
+  </g>
+
+  <!-- prompts -->
+  <g font-size="12">
+    <rect x="170" y="260" width="150" height="45" rx="6" fill="#f3f8fd" stroke="#2f6db5"/>
+    <text x="245" y="280" text-anchor="middle">x₀ = sys·goal·o₀·A(s₀)</text>
+    <text x="245" y="296" text-anchor="middle" fill="#5b6673">no history yet</text>
+    <rect x="430" y="260" width="150" height="45" rx="6" fill="#f3f8fd" stroke="#2f6db5"/>
+    <text x="505" y="280" text-anchor="middle">x₁ = sys·goal·h₁·o₁·A(s₁)</text>
+    <text x="505" y="296" text-anchor="middle" fill="#5b6673">h₁ = [go north → o₁]</text>
+    <rect x="690" y="260" width="150" height="45" rx="6" fill="#f3f8fd" stroke="#2f6db5"/>
+    <text x="765" y="280" text-anchor="middle">x₂ = sys·goal·h₂·o₂·A(s₂)</text>
+    <text x="765" y="296" text-anchor="middle" fill="#5b6673">h₂ adds [take … → o₂]</text>
+  </g>
+
+  <!-- actions -->
+  <g font-size="12">
+    <rect x="170" y="350" width="150" height="45" rx="6" fill="#fff" stroke="#2f6db5" stroke-width="2"/>
+    <text x="245" y="369" text-anchor="middle">"You decide to … COMMAND:</text>
+    <text x="245" y="385" text-anchor="middle">go north" · 47 tokens</text>
+    <rect x="430" y="350" width="150" height="45" rx="6" fill="#fff" stroke="#2f6db5" stroke-width="2"/>
+    <text x="505" y="369" text-anchor="middle">"Take the stick … COMMAND:</text>
+    <text x="505" y="385" text-anchor="middle">take stick of butter" · 16</text>
+    <rect x="690" y="350" width="150" height="45" rx="6" fill="#fff" stroke="#2f6db5" stroke-width="2"/>
+    <text x="765" y="369" text-anchor="middle">"COMMAND: eat stick</text>
+    <text x="765" y="385" text-anchor="middle">of butter" · 9 tokens</text>
+  </g>
+
+  <!-- rewards -->
+  <g font-size="13">
+    <rect x="200" y="445" width="90" height="32" rx="16" fill="#fff" stroke="#8a949e"/>
+    <text x="245" y="466" text-anchor="middle">r₀ = 0</text>
+    <rect x="460" y="445" width="90" height="32" rx="16" fill="#fff" stroke="#8a949e"/>
+    <text x="505" y="466" text-anchor="middle">r₁ = 0</text>
+    <rect x="720" y="445" width="90" height="32" rx="16" fill="#eaf6ef" stroke="#2e8a57"/>
+    <text x="765" y="466" text-anchor="middle" fill="#2e8a57" font-weight="600">r₂ = +1</text>
+  </g>
+
+  <!-- vertical arrows: s->o, o->x, x->a, a->r -->
+  <g stroke="#44505c" fill="none" marker-end="url(#ar)">
+    <line x1="245" y1="107" x2="245" y2="168"/><line x1="505" y1="107" x2="505" y2="168"/><line x1="765" y1="107" x2="765" y2="168"/>
+    <line x1="245" y1="215" x2="245" y2="258"/><line x1="505" y1="215" x2="505" y2="258"/><line x1="765" y1="215" x2="765" y2="258"/>
+    <line x1="245" y1="395" x2="245" y2="443"/><line x1="505" y1="395" x2="505" y2="443"/><line x1="765" y1="395" x2="765" y2="443"/>
+  </g>
+  <g stroke="#2f6db5" stroke-width="2" fill="none" marker-end="url(#arb)">
+    <line x1="245" y1="305" x2="245" y2="348"/><line x1="505" y1="305" x2="505" y2="348"/><line x1="765" y1="305" x2="765" y2="348"/>
+  </g>
+  <g font-size="11" fill="#5b6673">
+    <text x="252" y="145">O (text)</text>
+    <text x="252" y="333" fill="#2f6db5" font-weight="600">π_θ samples</text>
+    <text x="512" y="333" fill="#2f6db5" font-weight="600">π_θ samples</text>
+    <text x="772" y="333" fill="#2f6db5" font-weight="600">π_θ samples</text>
+  </g>
+
+  <!-- transitions a_t -> s_{t+1} -->
+  <g stroke="#a86a10" stroke-width="1.6" fill="none" marker-end="url(#arg)">
+    <path d="M320,360 C380,340 380,120 428,95"/>
+    <path d="M580,360 C640,340 640,120 688,95"/>
+    <path d="M840,360 C900,340 900,120 948,95"/>
+  </g>
+  <g font-size="11" fill="#a86a10">
+    <text x="345" y="230" transform="rotate(-78 345 230)">parse → game step T</text>
+    <text x="605" y="230" transform="rotate(-78 605 230)">parse → game step T</text>
+    <text x="865" y="230" transform="rotate(-78 865 230)">parse → game step T</text>
+  </g>
+  <!-- history arrows (dashed): command goes into next prompt -->
+  <g stroke="#2f6db5" stroke-dasharray="4 4" fill="none" marker-end="url(#arb)">
+    <path d="M320,385 C390,410 400,300 428,292"/>
+    <path d="M580,385 C650,410 660,300 688,292"/>
+  </g>
+  <text x="360" y="420" font-size="10.5" fill="#2f6db5">command only → history</text>
+  <text x="620" y="420" font-size="10.5" fill="#2f6db5">command only → history</text>
+
+  <text x="10" y="525" font-size="12" fill="#44505c">Return R = r₀ + r₁ + r₂ = 1.0. If any turn had been invalid it would have cost 0.02 (e.g. one bad turn → 0.98).</text>
+  <text x="10" y="545" font-size="12" fill="#44505c">The thinking text in each action never reaches a later prompt: only the parsed command and the game's reply do.</text>
+</svg>
+<figcaption>Figure 1. Turn-level view. Orange: environment transition (deterministic). Blue: what the policy samples (the only randomness in the system). Dashed: what the agent carries forward as memory.</figcaption>
+</figure>
+
+<h2>3. Level 1: the turn-level POMDP (one step = one turn)</h2>
+<p>This is the problem as the game presents it. Formally it is a tuple <span class="k">(S, Ω, 𝒜, T, O, R, s<sub>0</sub>, T<sub>max</sub>)</span>.</p>
+
+<table>
+<tr><th>Element</th><th>Definition here</th></tr>
+<tr><td><b>Hidden state</b> <span class="k">s<sub>t</sub> ∈ S</span></td><td>TextWorld's full world state, plus the turn index <span class="k">t</span> (the turn cap makes time part of the state). Fixed at <span class="k">s<sub>0</sub>(g)</span> by the game seed.</td></tr>
+<tr><td><b>Action</b> <span class="k">a<sub>t</sub> ∈ 𝒜 = V<sup>≤96</sup></span></td><td>The full reply token sequence. The game only ever receives <span class="k">c<sub>t</sub> = parse(a<sub>t</sub>)</span>, so many different actions map to the same command. In particular, the thinking text has no effect on the environment.</td></tr>
+<tr><td><b>Observation</b> <span class="k">ω<sub>t</sub> ∈ Ω</span></td><td>The text <span class="k">(goal, o<sub>t</sub>, A(s<sub>t</sub>))</span>. Here <span class="k">o<sub>t</sub></span> is the game's reply to the last command, or the fixed invalid-feedback message, and <span class="k">A(s<sub>t</sub>)</span> is the valid-command list (level 1 shows it).</td></tr>
+<tr><td><b>Transition</b> <span class="k">P(s<sub>t+1</sub> | s<sub>t</sub>, a<sub>t</sub>)</span></td><td>Deterministic:
+<div class="eq">P(s′ | s, a) = 𝟙[ s′ = T<sub>g</sub>(s, parse(a)) ] ,&nbsp;&nbsp;&nbsp; with T<sub>g</sub>(s, None) = s (the game is not stepped)</div>
+An off-list command is still sent to <span class="k">T<sub>g</sub></span>, which usually leaves the world unchanged. All the randomness in an episode comes from the policy.</td></tr>
+<tr><td><b>Reward</b> <span class="k">r<sub>t</sub> = R(s<sub>t</sub>, a<sub>t</sub>, s<sub>t+1</sub>)</span></td><td>
+<div class="eq">r<sub>t</sub> = [ score(s<sub>t+1</sub>) − score(s<sub>t</sub>) ] / max_score(g) &nbsp;−&nbsp; 0.02 · 𝟙[ c<sub>t</sub> = None &nbsp;or&nbsp; c<sub>t</sub> ∉ A(s<sub>t</sub>) ]</div>
+<span class="k">r<sub>t</sub></span> ∈ {−0.02, 0, 0.98, 1} at level 1 with <span class="k">max_score</span> 1. With <span class="k">max_score</span> 2 there are also ±0.5 steps. A win with no invalid turns sums to exactly 1. (<code>configs/reward.yaml</code>, frozen.)</td></tr>
+<tr><td><b>Termination</b></td><td>Won, lost, or <span class="k">t = T<sub>max</sub> − 1</span> (invalid turns count toward the cap).</td></tr>
+<tr><td><b>Policy</b></td><td>The model does not act on <span class="k">s<sub>t</sub></span>. It acts on the prompt, which is a deterministic function of what it has observed:
+<div class="eq">x<sub>t</sub> = prompt( goal, trunc<sub>1500</sub>(h<sub>t</sub>), o<sub>t</sub>, A(s<sub>t</sub>) ),&nbsp;&nbsp;&nbsp; a<sub>t</sub> ∼ π<sub>θ</sub>( · | x<sub>t</sub> )</div></td></tr>
+</table>
+
+<h3>Why it is partially observable, and what exactly is partial</h3>
+<p>An MDP requires the agent to act on a state that is <i>Markov</i>: given that state and the action, the next state and reward must be independent of everything earlier. The true <span class="k">s<sub>t</sub></span> is Markov, since <span class="k">T<sub>g</sub></span> is a function of it. The agent's input <span class="k">x<sub>t</sub></span> is not: two different worlds can produce the same prompt and then respond differently to the same command. These are the gaps between <span class="k">x<sub>t</sub></span> and <span class="k">s<sub>t</sub></span>:</p>
+<table>
+<tr><th>#</th><th>What is hidden</th><th>Example</th><th>Who causes it</th></tr>
+<tr><td>1</td><td>Unvisited rooms and their contents</td><td>Turn 0: the goal says "eat the butter" but not where it is. Only going north reveals it.</td><td>The game (true partial observability)</td></tr>
+<tr><td>2</td><td>Contents of closed containers; which key fits which lock</td><td>"unlock the safe": the key's location is unknown until a chest is opened</td><td>The game</td></tr>
+<tr><td>3</td><td>The observation is a <i>reply</i>, not a state dump</td><td>After "take butter" the agent sees only "You pick up the stick of butter". Inventory is not shown unless it types <code>inventory</code> or remembers it from the history.</td><td>The game</td></tr>
+<tr><td>4</td><td>The quest's intermediate steps</td><td>Since <code>only_last_action</code> the goal names only the final action. Earlier steps have to be inferred.</td><td>Our level design (deliberate)</td></tr>
+<tr><td>5</td><td>Forgotten history</td><td>Turns older than the 1,500-token budget are dropped. Something the agent once saw can become unknown again. 7.3% of v2 turns were truncated.</td><td>Our prompt (agent memory limit)</td></tr>
+<tr><td>6</td><td>Its own earlier reasoning</td><td>Thinking text is not kept in the history. The plan the agent formed on turn 3 is gone on turn 4, apart from the command it chose.</td><td>Our prompt</td></tr>
+<tr><td>7</td><td>Time remaining</td><td>The turn index and the 30-turn cap are part of the true state, but they are not in the prompt</td><td>Our prompt</td></tr>
+</table>
+<p>One thing works the other way: the valid-command list <span class="k">A(s<sub>t</sub>)</span> <i>leaks</i> hidden state. "unlock safe with key" only appears if a key is held and a safe is in the room. That is one reason level 1 shows the list and harder levels will not.</p>
+<div class="note"><b>The standard fix, and how far we get with it.</b> Because <span class="k">T<sub>g</sub></span> is deterministic and <span class="k">s<sub>0</sub></span> is fixed per game, the full untruncated history <span class="k">(o<sub>0</sub>, c<sub>0</sub>, o<sub>1</sub>, …, o<sub>t</sub>)</span> is a <i>sufficient statistic</i>. It pins down everything the agent could possibly know about <span class="k">s<sub>t</sub></span>, so a policy conditioned on the full history is as good as any POMDP policy can be. Points 1–4 stay hidden no matter what, because nobody has observed them yet. That is what exploration is for. Points 5–7 come from our own prompt design, which keeps the prompt within budget at the cost of extra partiality.</div>
+
+<h2>4. Level 0: the token-level MDP (one step = one token)</h2>
+<p>This is the view the gradient uses. Inside one turn the model is itself an MDP, and it is fully observed.</p>
+
+<figure>
+<svg viewBox="0 0 1110 300" width="100%" role="img" aria-label="Token-level view of one turn">
+  <defs>
+    <marker id="ar2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#44505c"/></marker>
+    <marker id="ar3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#a86a10"/></marker>
+  </defs>
+  <!-- prompt block -->
+  <rect x="20" y="70" width="330" height="50" rx="4" fill="#eef0f3" stroke="#8a949e"/>
+  <text x="185" y="92" text-anchor="middle" font-size="13">x_t: ~700–1,800 prompt tokens</text>
+  <text x="185" y="110" text-anchor="middle" font-size="11" fill="#5b6673">system · rules · goal · history · Now · valid commands</text>
+  <!-- generated tokens -->
+  <g font-size="12" text-anchor="middle">
+    <rect x="370" y="70" width="70" height="50" rx="4" fill="#f3f8fd" stroke="#2f6db5"/><text x="405" y="92">y¹</text><text x="405" y="110" font-size="10">"You"</text>
+    <rect x="450" y="70" width="70" height="50" rx="4" fill="#f3f8fd" stroke="#2f6db5"/><text x="485" y="92">y²</text><text x="485" y="110" font-size="10">" decide"</text>
+    <text x="555" y="100" font-size="18" fill="#5b6673">…</text>
+    <rect x="590" y="70" width="70" height="50" rx="4" fill="#f3f8fd" stroke="#2f6db5"/><text x="625" y="92">…</text><text x="625" y="110" font-size="10">"COMMAND"</text>
+    <rect x="670" y="70" width="70" height="50" rx="4" fill="#f3f8fd" stroke="#2f6db5"/><text x="705" y="92">…</text><text x="705" y="110" font-size="10">" north"</text>
+    <rect x="750" y="70" width="80" height="50" rx="4" fill="#f3f8fd" stroke="#2f6db5" stroke-width="2"/><text x="790" y="92">y^L</text><text x="790" y="110" font-size="10">end-of-turn</text>
+  </g>
+  <!-- logprobs -->
+  <g font-size="10.5" fill="#2f6db5" text-anchor="middle">
+    <text x="405" y="140">log π = −4.00</text>
+    <text x="485" y="140">−0.67</text>
+    <text x="625" y="140">≈ 0</text>
+    <text x="705" y="140">…</text>
+    <text x="790" y="140">…</text>
+  </g>
+  <!-- rewards per token -->
+  <g font-size="11" text-anchor="middle" fill="#5b6673">
+    <text x="405" y="165">0</text><text x="485" y="165">0</text><text x="625" y="165">0</text><text x="705" y="165">0</text>
+    <text x="790" y="165" fill="#2e8a57" font-weight="600">r_t</text>
+  </g>
+  <text x="20" y="165" font-size="11" fill="#5b6673">token reward:</text>
+  <text x="20" y="140" font-size="11" fill="#2f6db5">stored as old_logprobs:</text>
+  <!-- state arrow above -->
+  <path d="M370,55 L830,55" stroke="#44505c" marker-end="url(#ar2)"/>
+  <text x="600" y="45" text-anchor="middle" font-size="11.5" fill="#44505c">state z = x_t ⊕ y^{&lt;k}; action = next token y^k; transition = append (deterministic, fully observed)</text>
+  <!-- env boundary -->
+  <line x1="850" y1="30" x2="850" y2="200" stroke="#a86a10" stroke-dasharray="5 4"/>
+  <text x="858" y="45" font-size="11" fill="#a86a10">turn boundary</text>
+  <path d="M835,95 L960,95" stroke="#a86a10" marker-end="url(#ar3)"/>
+  <text x="895" y="85" text-anchor="middle" font-size="10.5" fill="#a86a10">parse, game step</text>
+  <rect x="965" y="70" width="130" height="50" rx="4" fill="#eef0f3" stroke="#8a949e"/>
+  <text x="1030" y="92" text-anchor="middle" font-size="12">x_{t+1}: rebuilt</text>
+  <text x="1030" y="110" text-anchor="middle" font-size="10.5" fill="#5b6673">≠ x_t ⊕ a_t</text>
+  <text x="20" y="215" font-size="12" fill="#44505c">Within a turn the next token state is a known function of the current one. Across the boundary, x_{t+1} depends on the hidden s_{t+1},</text>
+  <text x="20" y="233" font-size="12" fill="#44505c">so at that single step the token process inherits the game's partial observability. The prompt tokens are context only: they get no log-prob term and no gradient.</text>
+  <text x="20" y="262" font-size="12" fill="#44505c">Numbers: turn 0 of the butter episode, real old_logprobs of its first tokens.</text>
+</svg>
+<figcaption>Figure 2. One turn at token resolution.</figcaption>
+</figure>
+
+<table>
+<tr><th>Element</th><th>Token-level definition</th></tr>
+<tr><td><b>State</b></td><td><span class="k">z<sub>t,k</sub> = x<sub>t</sub> ⊕ (y<sub>t</sub><sup>1</sup>, …, y<sub>t</sub><sup>k−1</sup>)</span>: the exact token sequence in the model's context</td></tr>
+<tr><td><b>Action</b></td><td>One token <span class="k">y<sub>t</sub><sup>k</sup> ∈ V</span></td></tr>
+<tr><td><b>Policy</b></td><td><span class="k">π<sub>θ</sub>(y<sub>t</sub><sup>k</sup> | z<sub>t,k</sub>) = softmax(logits<sub>θ</sub>(z<sub>t,k</sub>))[y<sub>t</sub><sup>k</sup>]</span>, the raw distribution at temperature 1 (this is what T2.3 checks)</td></tr>
+<tr><td><b>Transition</b></td><td>Within a turn: <span class="k">z<sub>t,k+1</sub> = z<sub>t,k</sub> ⊕ y<sub>t</sub><sup>k</sup></span>, probability 1. After the end-of-turn token (or the 96-token cap): <span class="k">z<sub>t+1,1</sub> = x<sub>t+1</sub></span>, built from the game's reply, so it is a function of the hidden <span class="k">s<sub>t+1</sub></span></td></tr>
+<tr><td><b>Reward</b></td><td>0 on every token except the last of the turn, which carries <span class="k">r<sub>t</sub></span></td></tr>
+</table>
+
+<p>The link between the two levels is the chain rule. A turn's action probability is the product of its token probabilities:</p>
+<div class="eq">log π<sub>θ</sub>(a<sub>t</sub> | x<sub>t</sub>) &nbsp;=&nbsp; Σ<sub>k=1..L<sub>t</sub></sub> log π<sub>θ</sub>( y<sub>t</sub><sup>k</sup> | x<sub>t</sub>, y<sub>t</sub><sup>&lt;k</sup> )</div>
+<p>The runner stores the per-token terms at sampling time as <code>old_logprobs</code>, under the weights that generated them (<span class="k">θ<sub>old</sub></span>). Training recomputes them under the current <span class="k">θ</span> with <code>action_logprobs</code>, one forward pass per turn, and compares the two.</p>
+
+<h2>5. Level 2: the episode</h2>
+<p>An episode is one trajectory from <span class="k">s<sub>0</sub>(g)</span> to termination, with <span class="k">T ≤ T<sub>max</sub></span> turns:</p>
+<div class="eq">τ = ( x<sub>0</sub>, a<sub>0</sub>, r<sub>0</sub>, x<sub>1</sub>, a<sub>1</sub>, r<sub>1</sub>, …, x<sub>T−1</sub>, a<sub>T−1</sub>, r<sub>T−1</sub> )</div>
+<p>Its probability under the policy:</p>
+<div class="eq">p<sub>θ</sub>(τ | g) = Π<sub>t=0..T−1</sub> π<sub>θ</sub>(a<sub>t</sub> | x<sub>t</sub>) · 𝟙[ s<sub>t+1</sub> = T<sub>g</sub>(s<sub>t</sub>, parse(a<sub>t</sub>)) ]
+&nbsp;&nbsp;⇒&nbsp;&nbsp; log p<sub>θ</sub>(τ | g) = Σ<sub>t</sub> Σ<sub>k</sub> log π<sub>θ</sub>(y<sub>t</sub><sup>k</sup> | x<sub>t</sub>, y<sub>t</sub><sup>&lt;k</sup>) + (terms without θ)</div>
+<p>The environment factors are 0 or 1 and do not depend on <span class="k">θ</span>. That is why the policy gradient needs no model of the game, only the log-probs of the tokens the model itself produced.</p>
+<p><b>Return</b> (undiscounted in Phase 4, <span class="k">γ</span> = 1):</p>
+<div class="eq">R(τ) = Σ<sub>t=0..T−1</sub> r<sub>t</sub> &nbsp;=&nbsp; (final score / max_score) − 0.02 · (number of invalid turns)</div>
+<p>Examples: a clean win gives 1.0, a win with 3 invalid turns gives 0.94, a loss with 30 turns and 10 invalid gives −0.20. <b>Objective:</b> <span class="k">J(θ) = E<sub>g ∼ train</sub> E<sub>τ ∼ p<sub>θ</sub>(·|g)</sub>[ R(τ) ]</span>.</p>
+
+<h2>6. Level 3: the group, and level 4: the batch</h2>
+<p>A group is <b>not a new MDP</b>. It is <span class="k">G</span> = 8 independent samples <span class="k">τ<sub>1</sub>, …, τ<sub>8</sub> ∼ p<sub>θ<sub>old</sub></sub>(· | g)</span> of the same game from the same <span class="k">s<sub>0</sub>(g)</span>. Since the game is deterministic, the 8 differ only because the policy samples differently. Their only job is to estimate how good the policy is on this game, so each episode can be scored relative to its siblings:</p>
+<div class="eq">returns R<sub>1</sub>, …, R<sub>G</sub> &nbsp;→&nbsp; A<sub>i</sub> = ( R<sub>i</sub> − mean<sub>j</sub> R<sub>j</sub> ) / max( std<sub>j</sub> R<sub>j</sub> , floor ) &nbsp;&nbsp;&nbsp;(Phase 4, option A)</div>
+<p>In Phase 4 the same <span class="k">A<sub>i</sub></span> is attached to <b>every generated token of every turn</b> of episode <span class="k">i</span>. Thinking tokens, command tokens and end tokens all get it, on turn 0 as much as on the winning turn. When the timing of rewards inside an episode is thrown away like this, sparse versus per-turn reward no longer matters within an episode. Phase 5 (option C) brings that timing back with per-turn returns-to-go. If all 8 returns are equal, every <span class="k">A<sub>i</sub></span> = 0 and the group teaches nothing: this is the zero-variance fraction you measured in Phase 3.</p>
+<p>A <b>batch</b> (one training step) is <span class="k">K</span> = 16 games × <span class="k">G</span> = 8 = 128 episodes, about 2,670 turns and about 1.9M tokens. The loss averages over every generated token in the batch.</p>
+
+<figure>
+<svg viewBox="0 0 1110 250" width="100%" role="img" aria-label="Nesting of batch, group, episode, turn, token">
+  <rect x="10" y="10" width="1090" height="230" rx="8" fill="#fafbfc" stroke="#8a949e"/>
+  <text x="25" y="32" font-size="13" font-weight="600">Batch (one optimiser step): K = 16 games × G = 8 = 128 episodes</text>
+  <rect x="25" y="45" width="760" height="180" rx="8" fill="#fff" stroke="#2f6db5"/>
+  <text x="40" y="66" font-size="12.5" font-weight="600" fill="#2f6db5">Group for game g: 8 rollouts from the same s₀(g) → returns R₁…R₈ → advantages A₁…A₈</text>
+  <rect x="40" y="80" width="560" height="130" rx="6" fill="#fff" stroke="#2e8a57"/>
+  <text x="55" y="100" font-size="12" font-weight="600" fill="#2e8a57">Episode i: up to 30 turns, R_i = Σ r_t, advantage A_i</text>
+  <g font-size="11">
+    <rect x="55" y="112" width="160" height="85" rx="4" fill="#f3f8fd" stroke="#8a949e"/>
+    <text x="65" y="130">Turn 0: x₀ → a₀ (≤ 96 tok)</text>
+    <text x="65" y="148" fill="#5b6673">every token gets A_i</text>
+    <text x="65" y="166" fill="#5b6673">r₀ (summed into R_i)</text>
+    <rect x="225" y="112" width="160" height="85" rx="4" fill="#f3f8fd" stroke="#8a949e"/>
+    <text x="235" y="130">Turn 1: x₁ → a₁</text>
+    <text x="235" y="148" fill="#5b6673">every token gets A_i</text>
+    <text x="235" y="166" fill="#5b6673">r₁</text>
+    <text x="400" y="160" font-size="18" fill="#5b6673">…</text>
+    <rect x="430" y="112" width="160" height="85" rx="4" fill="#f3f8fd" stroke="#8a949e"/>
+    <text x="440" y="130">Turn T−1 (terminal)</text>
+    <text x="440" y="148" fill="#5b6673">every token gets A_i</text>
+    <text x="440" y="166" fill="#5b6673">r_{T−1}</text>
+  </g>
+  <text x="615" y="120" font-size="12" fill="#5b6673">Episodes 2 … 8 of</text>
+  <text x="615" y="137" font-size="12" fill="#5b6673">the same game</text>
+  <text x="615" y="170" font-size="12" fill="#5b6673">Equal returns ⇒ all A = 0</text>
+  <text x="615" y="187" font-size="12" fill="#5b6673">⇒ no gradient from this group</text>
+  <text x="805" y="80" font-size="12" fill="#5b6673">Groups for games 2 … 16</text>
+  <text x="805" y="100" font-size="12" fill="#5b6673">(normalised separately:</text>
+  <text x="805" y="117" font-size="12" fill="#5b6673">easy and hard games</text>
+  <text x="805" y="134" font-size="12" fill="#5b6673">are not compared)</text>
+  <text x="805" y="175" font-size="12" fill="#44505c">Loss: average over every</text>
+  <text x="805" y="192" font-size="12" fill="#44505c">generated token in all</text>
+  <text x="805" y="209" font-size="12" fill="#44505c">128 episodes (~1.9M tokens)</text>
+</svg>
+<figcaption>Figure 3. How the levels nest. Only the policy's generated tokens enter the loss. Prompt, history and observation tokens are context.</figcaption>
+</figure>
+
+<h2>7. Summary table: state, action, transition, reward at each level</h2>
+<table>
+<tr><th>Level</th><th>State</th><th>Action</th><th>Transition</th><th>Reward</th><th>Observed?</th></tr>
+<tr><td><b>Token</b></td><td><span class="k">x<sub>t</sub> ⊕ y<sub>t</sub><sup>&lt;k</sup></span></td><td>one token <span class="k">y<sub>t</sub><sup>k</sup></span></td><td>append (prob. 1). At the turn's end: the game builds <span class="k">x<sub>t+1</sub></span></td><td>0, except <span class="k">r<sub>t</sub></span> on the last token</td><td>Fully, within a turn</td></tr>
+<tr><td><b>Turn</b></td><td>hidden <span class="k">s<sub>t</sub></span> (+ <span class="k">t</span>). The agent sees <span class="k">x<sub>t</sub></span></td><td>the reply <span class="k">a<sub>t</sub></span> ∈ <span class="k">V<sup>≤96</sup></span>. The game sees <span class="k">parse(a<sub>t</sub>)</span></td><td><span class="k">s<sub>t+1</sub> = T<sub>g</sub>(s<sub>t</sub>, parse(a<sub>t</sub>))</span>, deterministic. None → unchanged</td><td>score gain / max − 0.02·invalid</td><td><b>Partially</b> (points 1–7 above)</td></tr>
+<tr><td><b>Episode</b></td><td colspan="2">A trajectory <span class="k">τ</span> from <span class="k">s<sub>0</sub>(g)</span>. Probability <span class="k">Π π<sub>θ</sub>(a<sub>t</sub>|x<sub>t</sub>)</span></td><td>ends on win, loss or 30 turns</td><td><span class="k">R(τ) = Σ r<sub>t</sub></span> ≤ 1</td><td>The return is known after the episode ends</td></tr>
+<tr><td><b>Group</b></td><td colspan="3">Not an MDP: 8 independent samples of <span class="k">τ</span> for one game, used as each other's baseline</td><td><span class="k">A<sub>i</sub></span> = normalised <span class="k">R<sub>i</sub></span></td><td>n/a</td></tr>
+<tr><td><b>Batch</b></td><td colspan="3">16 groups. One gradient step on the token-averaged clipped loss</td><td>n/a</td><td>n/a</td></tr>
+</table>
+
+</body>
+</html>
