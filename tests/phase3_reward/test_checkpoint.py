@@ -8,7 +8,7 @@ from dataclasses import replace
 
 import pytest
 
-from fagent.train.checkpoint import load_checkpoint, save_checkpoint
+from fagent.train.checkpoint import load_adapter, load_checkpoint, save_checkpoint
 
 
 def _setup(tiny_cfg):
@@ -88,3 +88,28 @@ def test_load_missing_checkpoint(tiny_cfg, tmp_path):
     model, opt, _ = _setup(tiny_cfg)
     with pytest.raises(FileNotFoundError):
         load_checkpoint(tmp_path / "nothing_here", model, opt)
+
+
+@pytest.mark.cpu
+def test_load_adapter(tiny_cfg, tmp_path):
+    """Evaluation loading: the trained adapter arrives in a fresh model; base weights and RNG are untouched."""
+    import torch
+
+    trained, opt, vocab = _setup(tiny_cfg)
+    _train(trained, opt, vocab, 2)
+    save_checkpoint(tmp_path / "ckpt", trained, opt, step=2, extra={"best_batch": 2})
+
+    torch.manual_seed(999)
+    fresh, _, _ = _setup(tiny_cfg)
+    base = {n: p.detach().clone() for n, p in fresh.named_parameters() if not p.requires_grad}
+    want = _adapter(trained)
+    assert any(not torch.equal(p, want[n]) for n, p in _adapter(fresh).items())  # differs before loading
+    rng = torch.get_rng_state()
+    assert load_adapter(tmp_path / "ckpt", fresh) == (2, {"best_batch": 2})
+    assert torch.equal(torch.get_rng_state(), rng)
+    got = _adapter(fresh)
+    assert all(torch.equal(got[n], want[n]) for n in want)
+    assert all(torch.equal(p, base[n]) for n, p in fresh.named_parameters() if n in base)
+
+    with pytest.raises(FileNotFoundError):
+        load_adapter(tmp_path / "nothing_here", fresh)

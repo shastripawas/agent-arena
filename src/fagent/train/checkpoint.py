@@ -83,6 +83,33 @@ def save_checkpoint(
     return ckpt_dir
 
 
+def load_adapter(ckpt_dir: Path, model: nn.Module) -> tuple[int, dict[str, Any]]:
+    """Load only the adapter weights of a checkpoint into `model`, for evaluation.
+
+    Contract
+    - `model` already has the same adapter attached; its trainable parameters are overwritten.
+    - The optimiser and random states are not touched. Returns (step, extra).
+    - Missing or incomplete checkpoint -> FileNotFoundError naming what is missing. Different
+      parameter names -> ValueError.
+
+    Tests: test_load_adapter
+    """
+    ckpt_dir = Path(ckpt_dir)
+    missing = [f for f in _FILES if not (ckpt_dir / f).is_file()]
+    if missing:
+        raise FileNotFoundError(f"checkpoint {ckpt_dir} is missing or incomplete: {missing}")
+
+    saved = torch.load(ckpt_dir / "adapter.pt", map_location="cpu")
+    trainable = {n: p for n, p in model.named_parameters() if p.requires_grad}
+    if saved.keys() != trainable.keys():
+        raise ValueError(f"adapter mismatch: checkpoint has {len(saved)} tensors, model has {len(trainable)}")
+    with torch.no_grad():
+        for n, p in trainable.items():
+            p.copy_(saved[n])
+    meta = json.loads((ckpt_dir / "meta.json").read_text())
+    return meta["step"], meta["extra"]
+
+
 def load_checkpoint(
     ckpt_dir: Path, model: nn.Module, optimiser: torch.optim.Optimizer
 ) -> tuple[int, dict[str, Any]]:
@@ -101,19 +128,8 @@ def load_checkpoint(
     """
     # MENTOR-WRITTEN (understanding mode)
     ckpt_dir = Path(ckpt_dir)
-    missing = [f for f in _FILES if not (ckpt_dir / f).is_file()]
-    if missing:
-        raise FileNotFoundError(f"checkpoint {ckpt_dir} is missing or incomplete: {missing}")
-
-    saved = torch.load(ckpt_dir / "adapter.pt", map_location="cpu")
-    trainable = {n: p for n, p in model.named_parameters() if p.requires_grad}
-    if saved.keys() != trainable.keys():
-        raise ValueError(f"adapter mismatch: checkpoint has {len(saved)} tensors, model has {len(trainable)}")
-    with torch.no_grad():
-        for n, p in trainable.items():
-            p.copy_(saved[n])
+    step, extra = load_adapter(ckpt_dir, model)
     optimiser.load_state_dict(torch.load(ckpt_dir / "optimiser.pt", map_location="cpu"))
     # rng.pt holds Python/NumPy states (tuples, arrays): our own file, so full unpickling is fine.
     _set_rng_state(torch.load(ckpt_dir / "rng.pt", weights_only=False))
-    meta = json.loads((ckpt_dir / "meta.json").read_text())
-    return meta["step"], meta["extra"]
+    return step, extra

@@ -4,6 +4,7 @@ Usage
     python scripts/run_eval.py --policy random                    # A1.1: level 1, test split
     python scripts/run_eval.py --policy walkthrough --split val   # sanity check: should win ~100%
     python scripts/run_eval.py --policy llm --run-id llm_baseline # A2.1 + A2.2: untrained model (GPU)
+    python scripts/run_eval.py --policy llm --adapter runs/grpo_A/best --run-id grpo_A_test  # A4.3: trained adapter
 
 Outputs (run_id defaults to "<policy>_baseline")
     data/trajectories/<run_id>/episodes.jsonl    every turn + episode summary (frozen schema)
@@ -33,14 +34,14 @@ from fagent.rollout.runner import RolloutConfig, play_group
 from fagent.utils.config import SPLITS, load_eval, load_level, load_prompt, load_reward
 
 
-def make_policy(name: str, seed: int):
+def make_policy(name: str, seed: int, adapter: Path | None = None):
     """Return (policy, count_tokens or None, extra config for config.json)."""
     if name == "random":
         return RandomPolicy(seed=seed), None, {}
     if name == "walkthrough":
         return WalkthroughPolicy(), None, {}
     if name == "llm":
-        # Phase 2: untrained LoRA (identity at init) on the base model.
+        # LoRA on the base model: untrained (identity at init), or trained weights from a checkpoint.
         from fagent.agent.llm_policy import LLMPolicy
         from fagent.model.load import attach_lora, load_model_and_tokenizer, trainable_report
         from fagent.utils.config import load_model_config
@@ -48,8 +49,15 @@ def make_policy(name: str, seed: int):
         mcfg = load_model_config()
         model, tok = load_model_and_tokenizer(mcfg)
         model = attach_lora(model, mcfg)
+        info = {"model": asdict(mcfg), "trainable": trainable_report(model), "adapter": None}
+        if adapter is not None:
+            from fagent.train.checkpoint import load_adapter
+
+            step, extra = load_adapter(adapter, model)
+            info["adapter"] = {"path": str(adapter), "step": step, **extra}
+            print(f"loaded adapter {adapter} (step {step})")
         count_tokens = lambda s: len(tok(s, add_special_tokens=False).input_ids)  # noqa: E731
-        return LLMPolicy(model, tok, mcfg), count_tokens, {"model": asdict(mcfg), "trainable": trainable_report(model)}
+        return LLMPolicy(model, tok, mcfg), count_tokens, info
     raise ValueError(f"unknown policy {name!r}")
 
 
@@ -59,12 +67,21 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--level", type=int, default=1)
     p.add_argument("--split", choices=SPLITS, default="test")
     p.add_argument("--rollouts", type=int, default=1, help="episodes per game (G)")
+    p.add_argument("--adapter", type=Path, default=None, metavar="CKPT_DIR",
+                   help="llm only: checkpoint directory with trained adapter weights (default: untrained)")
     p.add_argument("--run-id", default=None)
     p.add_argument("--games-root", type=Path, default=Path("data/games"))
     p.add_argument("--traj-root", type=Path, default=Path("data/trajectories"))
     p.add_argument("--runs-root", type=Path, default=Path("runs"))
     p.add_argument("--overwrite", action="store_true", help="replace an existing run with the same id")
     args = p.parse_args(argv)
+    if args.adapter is not None:
+        if args.policy != "llm":
+            p.error("--adapter needs --policy llm")
+        if args.run_id is None:
+            p.error("--adapter needs --run-id (the default name is the untrained baseline's)")
+        if not (args.adapter / "meta.json").is_file():
+            p.error(f"--adapter: no checkpoint in {args.adapter}")
 
     run_id = args.run_id or f"{args.policy}_baseline"
     run_dir, traj_dir = args.runs_root / run_id, args.traj_root / run_id
@@ -78,7 +95,7 @@ def main(argv: list[str] | None = None) -> int:
 
     level, prompt_cfg, eval_cfg, reward_cfg = load_level(args.level), load_prompt(), load_eval(), load_reward()
     games = game_paths(level, args.split, args.games_root)
-    policy, count_tokens, policy_info = make_policy(args.policy, eval_cfg.random_policy_seed)
+    policy, count_tokens, policy_info = make_policy(args.policy, eval_cfg.random_policy_seed, args.adapter)
     rcfg = RolloutConfig(prompt=prompt_cfg, max_turns=level.max_episode_steps, level=level.level, reward=reward_cfg,
                          **({"count_tokens": count_tokens} if count_tokens else {}))
 
