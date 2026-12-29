@@ -1,11 +1,13 @@
 """Phase 4 on the real model (GPU only): batched scoring agrees with per-turn scoring, and one
 real training step fits in memory (T2.6 for the Phase 4 settings). Run on the workstation:
 
-    pytest tests/phase4_grpo/test_gpu.py -m gpu -s
+    pytest tests/phase4_grpo/test_gpu.py -m gpu -s                # everything
+    pytest tests/phase4_grpo/test_gpu.py -m gpu -s -k level2      # level 2 only (needs its games)
 """
 
 import gc
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 
@@ -51,12 +53,45 @@ def _load(**overrides):
     return model, tok, LLMPolicy(model, tok, cfg), cfg
 
 
-def _rollout_cfg(tok, max_turns):
+def _train_games(level):
+    from fagent.envs.games import game_paths
+
+    try:
+        return game_paths(level, "train", Path("data/games"))
+    except FileNotFoundError:
+        pytest.skip(f"generate the games first: python scripts/make_games.py --level {level.level}")
+
+
+def _rollout_cfg(tok, max_turns, level=1):
     from fagent.rollout.runner import RolloutConfig
     from fagent.utils.config import load_prompt, load_reward
 
-    return RolloutConfig(prompt=load_prompt(), max_turns=max_turns, level=1,
+    return RolloutConfig(prompt=load_prompt(), max_turns=max_turns, level=level,
                          count_tokens=lambda s: len(tok(s, add_special_tokens=False).input_ids), reward=load_reward())
+
+
+def _check_scoring(real_model, game, level, n_turns):
+    """Batched scoring vs action_logprobs on the 8 longest prompts of 8 short episodes of one game."""
+    from fagent.model.logprobs import action_logprobs
+    from fagent.rollout.batched import play_groups
+    from fagent.train.grpo import TurnItem, score_items
+
+    model, tok, policy, cfg = real_model(dtype="float32")
+    with torch.no_grad():
+        groups = play_groups(policy, [game], 8, _rollout_cfg(tok, n_turns, level), 50, gen_batch=8, max_new_tokens=96)
+        items = [TurnItem(policy.encode_prompt(t.prompt).tolist(), list(t.action_token_ids), 0.0, 0)
+                 for e in groups[0] for t in e.turns if t.action_token_ids]
+        items = sorted(items, key=lambda it: -len(it.prompt_ids))[:8]
+        logp, mask = score_items(model, items, tok.pad_token_id)
+        diffs = []
+        for k, it in enumerate(items):
+            ref = action_logprobs(model, torch.tensor(it.prompt_ids), torch.tensor(it.action_ids))
+            diffs.append((logp[k, mask[k]].float().cpu() - ref.float().cpu()).abs())
+    d = torch.cat(diffs)
+    lengths = [len(it.prompt_ids) for it in items]
+    print(f"\nlevel {level}: batched vs per-turn log-probs over {d.numel()} tokens, prompts of {min(lengths)}-{max(lengths)} "
+          f"tokens: mean |diff| {d.mean():.2e}, max {d.max():.2e}, ratio exp(max) {d.max().exp():.4f}")
+    assert d.mean() < 1e-2 and d.max() < 0.1
 
 
 def test_batched_scoring_matches_per_turn(level1, game_cache, real_model):
@@ -65,52 +100,48 @@ def test_batched_scoring_matches_per_turn(level1, game_cache, real_model):
 
     Runs in float32: in bf16, rounding alone gives mean ~2e-2 and max ~3e-1, with or without padding
     (measured 2026-12-23), which would hide a real padding bug. In float32 it is ~7e-4 and ~2e-2."""
-    from fagent.model.logprobs import action_logprobs
-    from fagent.rollout.batched import play_groups
-    from fagent.train.grpo import TurnItem, score_items
-
-    model, tok, policy, cfg = real_model(dtype="float32")
     seed = level1.splits["train"].start
-    with torch.no_grad():
-        groups = play_groups(policy, [(seed, game_cache(level1, seed))], 8, _rollout_cfg(tok, 3), 50,
-                             gen_batch=8, max_new_tokens=96)
-        turns = [t for e in groups[0] for t in e.turns if t.action_token_ids][:8]
-        items = [TurnItem(policy.encode_prompt(t.prompt).tolist(), list(t.action_token_ids), 0.0, 0) for t in turns]
-        logp, mask = score_items(model, items, tok.pad_token_id)
-        diffs = []
-        for k, it in enumerate(items):
-            ref = action_logprobs(model, torch.tensor(it.prompt_ids), torch.tensor(it.action_ids))
-            diffs.append((logp[k, mask[k]].float().cpu() - ref.float().cpu()).abs())
-    d = torch.cat(diffs)
-    print(f"\nbatched vs per-turn log-probs over {d.numel()} tokens: mean |diff| {d.mean():.2e}, max {d.max():.2e}, "
-          f"ratio exp(max) {d.max().exp():.4f}")
-    assert d.mean() < 1e-2 and d.max() < 0.1
+    _check_scoring(real_model, (seed, game_cache(level1, seed)), 1, 3)
 
 
-def test_train_step_memory(level1, game_cache, real_model):
-    """T2.6 at the Phase 4 settings: one train_step with 8 games x G 8 (= one generate batch of 64)
-    at the 30-turn cap, micro-batches of 3.5k tokens. Prints peak memory and timings for the handoff."""
-    from fagent.envs.games import game_paths
+def test_level2_batched_scoring(real_model):
+    """The same check on a level-2 game, 12 turns in, where prompts are longer."""
+    from fagent.utils.config import load_level
+
+    _check_scoring(real_model, _train_games(load_level(2))[0], 2, 12)
+
+
+def _check_memory(real_model, level, max_turns):
     from fagent.train.grpo import GrpoSetup, games_for_batch, train_step
     from fagent.utils.config import load_train
-    from pathlib import Path
 
+    train_games = _train_games(level)
     model, tok, policy, cfg = real_model()
-    tcfg = replace(load_train(), games_per_step=8, minibatches=2)
-    try:
-        train_games = game_paths(level1, "train", Path("data/games"))
-    except FileNotFoundError:
-        pytest.skip("generate data/games first (scripts/make_games.py)")
+    tcfg = replace(load_train(), games_per_step=8, minibatches=2, max_turns=max_turns)
     setup = GrpoSetup(model=model, tokenizer=tok, policy=policy, train_games=train_games, val_games=[],
-                      train_rollout=_rollout_cfg(tok, tcfg.max_turns), val_rollout=_rollout_cfg(tok, 50),
+                      train_rollout=_rollout_cfg(tok, max_turns, level.level), val_rollout=_rollout_cfg(tok, 50, level.level),
                       env_max_steps=50, val_max_new_tokens=cfg.max_new_tokens)
     opt = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad], lr=tcfg.lr)
     torch.cuda.reset_peak_memory_stats()
     row = train_step(setup, opt, games_for_batch(train_games, 8, tcfg.seed, 1), tcfg)
     gib = 1024**3
-    print(f"\npeak {torch.cuda.max_memory_allocated() / gib:.2f} GiB of "
+    print(f"\nlevel {level.level}, {max_turns}-turn cap: peak {torch.cuda.max_memory_allocated() / gib:.2f} GiB of "
           f"{torch.cuda.get_device_properties(0).total_memory / gib:.1f} | rollout {row['rollout_s']} s, "
           f"update {row['update_s']} s | {row['n_items']} turns trained | first ratio {row.get('upd_first_ratio_mean')}")
     print({k: v for k, v in row.items() if not isinstance(v, (list, dict))})
     if row["upd_n_updates"]:
         assert abs(row["upd_first_ratio_mean"] - 1.0) < 1e-3
+
+
+def test_train_step_memory(level1, real_model):
+    """T2.6 at the Phase 4 settings: one train_step with 8 games x G 8 (= one generate batch of 64)
+    at the 30-turn cap, micro-batches of 3.5k tokens. Prints peak memory and timings for the handoff."""
+    _check_memory(real_model, level1, 30)
+
+
+@pytest.mark.parametrize("max_turns", [30, 50])
+def test_level2_train_step_memory(real_model, max_turns):
+    """The same training step on level-2 games, at the two turn caps under consideration."""
+    from fagent.utils.config import load_level
+
+    _check_memory(real_model, load_level(2), max_turns)
