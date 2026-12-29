@@ -5,7 +5,7 @@ Tests written by: mentor
 Understanding-then-implement mode: Phase 0, Phase 1 (named by the human, 2026-11-27). Phase 2: NORMAL mode (human writes, hint ladder), 2026-11-28; switched to understanding mode for the rest of Phase 2 (LLMPolicy, transcript_logprobs, open load.py items), 2026-12-05. Phase 3: understanding mode (named 2026-12-06), no SFT warm-start. Phase 4: understanding mode (named 2026-12-07). New format: phase overview first, then at most 2–3 conceptual questions on the main functions (no edge cases or code), then the mentor implements helpers included. Human explains → mentor grades correct / partially correct / incorrect with a hint → once correct, mentor implements (`# MENTOR-WRITTEN (understanding mode)`), runs tests, logs a one-liner in PROGRESSION.md.
 Plan file: docs/BUILD_PLAN.md (kept in docs/ by choice, 2026-11-22)
 Environment: conda env `fagent` (Python 3.11.18, TextWorld 1.7.0); the human manages it
-Current phase: 4 — exit criteria met 2026-12-24, NOT closed. A4.1 pass (runs/smoke_A41, smoke_A41b, incl. real resume); A4.2 done (runs/grpo_A, 90 batches, ~5.4 h, val 0.74 → 1.00); A4.3 pass: test win rate 0.99 [0.97, 1.00] vs untrained 0.73 [0.64, 0.82] (runs/grpo_A_test, runs/llm_baseline_v3). Fast suite 212/212 (laptop, 2026-12-24). Handoff draft: handoffs/phase_4.md. GPU tests pass, T2.6 closed (peak 19.41 of 23.5 GiB; output 2026-12-29). Game sampling accepted as run 2026-12-29. To close: human approves the handoff; closing commit. Note: `pytest tests/phase4_grpo` without -m runs GPU tests on the laptop's 4 GB GPU: use -m 'not gpu'. Phase 3 closed 2026-12-06 (handoffs/phase_3.md; budget approved). Phase 2 closed 2026-12-06 (handoffs/phase_2.md). Phase 1 closed 2026-11-28 (handoffs/phase_1.md). Phase 0 closed 2026-11-27 (handoffs/phase_0.md; Kaggle T0.1 deferred, approved)
+Current phase: 5 — not scaffolded; waiting for the level-2 baseline and GPU tests (see "Level 2" below). Phase 4 closed 2026-12-29 (handoffs/phase_4.md; test win rate 0.99 vs 0.73 untrained; closing commit hash still to be filled in). Note: `pytest tests/phase4_grpo` without -m runs GPU tests on the laptop's 4 GB GPU: use -m 'not gpu'. Phase 3 closed 2026-12-06 (handoffs/phase_3.md; budget approved). Phase 2 closed 2026-12-06 (handoffs/phase_2.md). Phase 1 closed 2026-11-28 (handoffs/phase_1.md). Phase 0 closed 2026-11-27 (handoffs/phase_0.md; Kaggle T0.1 deferred, approved)
 
 ## Functions
 
@@ -17,12 +17,13 @@ Current phase: 4 — exit criteria met 2026-12-24, NOT closed. A4.1 pass (runs/s
 - TextWorldEnv.close — implemented (understanding mode)
 - build_split — implemented (understanding mode), tests passing
 
-## Level 2 (started 2026-12-29, at the human's request; Phase 4 not closed yet)
+## Level 2 (started 2026-12-29, at the human's request)
 
 - Setting recorded in DECISIONS.md 2026-12-29: 4 rooms / 6 objects / length 8 / 3 subquests; fallback 3 / 5 / 6 / 2.
 - Done by the mentor: `quest_breadth` in LevelConfig and build_game; build_split skips excluded seeds; configs/games/level_2.yaml;
   scripts/find_seeds.py (fills the seed ranges and exclude_seeds); tests/phase0_env/test_level2.py.
-- Next: untrained baseline on level-2 VAL games (workstation), then confirm difficulty, turn cap and batch count.
+- Seeds final 2026-12-29: 200 / 50 / 100 games, all walkthroughs win, max_score 3, points always at moves 1, 3 and 8 (one quest shape).
+- Next: level-2 GPU tests (test_gpu.py -k level2) and untrained baseline on level-2 VAL games (workstation), then confirm difficulty, turn cap and batch count.
 - Plan for Phases 5 and 6 confirmed 2026-12-29 (DECISIONS.md): A then C on level 2, same untrained adapter, joint 50 h, no level 3 or progression.
 - turn_advantages (option C) not started: overview and conceptual questions first (understanding mode, if the human names it for Phase 5).
 
