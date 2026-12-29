@@ -1,8 +1,11 @@
 # Phase 4 GRPO training: setting up a remote machine from scratch
 
-As of 2026-12-23. This takes a bare Linux GPU machine to a running Phase 4 training job: about 1 hour of setup and
+As of 2026-12-24. This takes a bare Linux GPU machine to a running Phase 4 training job: about 1 hour of setup and
 checks, then a 40-minute smoke run (A4.1), then a ~16-hour full run (A4.2). Every command runs from the repository root
 unless it says otherwise. **Do not start step 9 until steps 7 and 8 pass.**
+
+The times are the estimates made before the first run. On an RTX 4090, `grpo_A` (2026-12-23) took about 5.4 h for all 90
+batches, because episodes got shorter as the model improved. Results: `handoffs/phase_4.md`.
 
 | Step | What | Time | Stop if |
 |---|---|---|---|
@@ -17,6 +20,7 @@ unless it says otherwise. **Do not start step 9 until steps 7 and 8 pass.**
 | 9 | A4.2 full run | ~16 h | see step 10 |
 | 10 | Monitoring and troubleshooting | | |
 | 11 | Copy results back | 5 min | |
+| 12 | A4.3 test-set evaluation | ~15 min | |
 
 ## What you need
 
@@ -190,7 +194,7 @@ ls data/games/level_1/test/*.z8  | wc -l    # 100
 pytest -m "not gpu and not slow" -q
 ```
 
-Expected: `192 passed, 6 deselected`.
+Expected: `212 passed, 6 deselected` (2026-12-24).
 
 ### 7.2 GPU tests (about 10 min)
 
@@ -363,5 +367,14 @@ Record for the Phase 4 handoff:
 - GPU hours used;
 - the commit hash from step 3.
 
-A4.3 (the test-set evaluation of `runs/grpo_A/best`) needs an `--adapter` option in `scripts/run_eval.py`, which does not
-exist yet. Training does not need it.
+## 12. A4.3: evaluate on the test set (about 3–13 min per run)
+
+On the remote, from the repository root. The first command evaluates the best-on-val adapter, the second the untrained model:
+
+```bash
+python scripts/run_eval.py --policy llm --adapter runs/grpo_A/best --run-id grpo_A_test
+python scripts/run_eval.py --policy llm --run-id llm_baseline_v3
+```
+
+Both write `runs/<run-id>/metrics.json` and `data/trajectories/<run-id>/episodes.jsonl`; copy both folders back. Use new run
+ids if these already exist. Results on 2026-12-24: 0.99 [0.97, 1.00] trained, 0.73 [0.64, 0.82] untrained.

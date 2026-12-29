@@ -1,0 +1,21 @@
+# Level 2: longer quests that score along the way. DECISIONS.md 2026-12-29.
+# Each of the 3 subquests is worth a point (max_score 3); winning needs all three.
+
+level: 2
+world_size: 4          # rooms             (tw-make --world-size)
+nb_objects: 6          # minimum objects   (tw-make --nb-objects)
+quest_length: 8        # actions to win    (tw-make --quest-length)
+quest_breadth: 3       # subquests         (tw-make --quest-breadth)
+only_last_action: true # goal text names only the last action, as in level 1
+
+# Turn cap per episode for evaluation. To be confirmed from the level-2 baseline.
+max_episode_steps: 50
+
+# tw-make cannot build most seeds at this setting. Each split therefore covers the block of seeds that
+# holds its first 200 / 50 / 100 usable games, and every unusable seed in the block is in exclude_seeds.
+# Written by scripts/find_seeds.py; do not edit by hand.
+# --- seeds (generated) ---
+splits:
+  train: {start: 2000000, count: 1}
+  val:   {start: 2100000, count: 1}
+  test:  {start: 2200000, count: 1}

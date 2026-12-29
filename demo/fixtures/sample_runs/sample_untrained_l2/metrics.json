@@ -1,0 +1,20 @@
+{
+  "sample": true,
+  "run_id": "sample_untrained_l2",
+  "level": 2,
+  "split": "test",
+  "n_episodes": 4,
+  "win_rate": 0.25,
+  "mean_norm_score": 0.25,
+  "mean_turns_on_wins": 7.0,
+  "invalid_rate": 0.2,
+  "ci_level": 0.95,
+  "win_rate_ci": [
+    0.0,
+    0.75
+  ],
+  "mean_norm_score_ci": [
+    0.0,
+    0.75
+  ]
+}

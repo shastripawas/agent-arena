@@ -1,0 +1,58 @@
+{
+  "sample": true,
+  "agents": [
+    {
+      "id": "random",
+      "name": "Random",
+      "detail": "Sample agent"
+    },
+    {
+      "id": "untrained",
+      "name": "Untrained",
+      "detail": "Sample agent"
+    },
+    {
+      "id": "trained",
+      "name": "Trained",
+      "detail": "Sample agent"
+    }
+  ],
+  "levels": [
+    {
+      "level": 1,
+      "name": "Level 1",
+      "runs": {
+        "random": "sample_random_l1",
+        "untrained": "sample_untrained_l1",
+        "trained": "sample_trained_l1"
+      }
+    },
+    {
+      "level": 2,
+      "name": "Level 2",
+      "runs": {
+        "random": "sample_random_l2",
+        "untrained": "sample_untrained_l2",
+        "trained": "sample_trained_l2"
+      }
+    },
+    {
+      "level": 3,
+      "name": "Level 3",
+      "runs": {
+        "random": "sample_random_l3",
+        "untrained": "sample_untrained_l3",
+        "trained": "sample_trained_l3"
+      }
+    }
+  ],
+  "headline": {
+    "level": 1,
+    "before": "untrained",
+    "after": "trained"
+  },
+  "training": [
+    "sample_training"
+  ],
+  "notes": {}
+}

@@ -22,8 +22,8 @@ def build_game(level: LevelConfig, seed: int, out_dir: Path) -> Path:
     - Writes the game to `out_dir / f"seed_{seed}.z8"` and returns that path.
       Creates `out_dir` (and parents) if it does not exist. tw-make also writes
       `.json` and `.ni` files next to the `.z8`; leave them there.
-    - World size, number of objects, quest length and only_last_action (goal text) are taken
-      from `level`.
+    - World size, number of objects, quest length, quest breadth (if set) and only_last_action
+      (goal text) are taken from `level`.
       Nothing about difficulty is hard-coded.
     - The same (level, seed) gives the same game every time, in any directory.
     - If a file for this seed already exists, it is rebuilt (overwritten), not skipped.
@@ -65,6 +65,8 @@ def build_game(level: LevelConfig, seed: int, out_dir: Path) -> Path:
     ]
     if level.only_last_action:  # goal names only the final action (same world, same walkthrough)
         cmd.append("--only-last-action")
+    if level.quest_breadth is not None:
+        cmd += ["--quest-breadth", str(level.quest_breadth)]
     result = subprocess.run(cmd, capture_output=True, text=True)
 
     # tw-make is a separate program: its exit code is the only reliable failure signal.
@@ -92,8 +94,8 @@ def build_split(level: LevelConfig, split: str, out_dir: Path) -> list[Path]:
     """Build every game in one split of a level.
 
     Contract
-    - One game per seed in `seeds_for(level, split)`, each written exactly as
-      build_game would write it, into `out_dir`.
+    - One game per seed in `seeds_for(level, split)` except those in `level.exclude_seeds`,
+      each written exactly as build_game would write it, into `out_dir`.
     - A seed whose `.z8` file already exists in out_dir is skipped, not regenerated.
     - Returns the paths of all the split's games (built now or earlier), in increasing
       seed order.
@@ -102,7 +104,7 @@ def build_split(level: LevelConfig, split: str, out_dir: Path) -> list[Path]:
     - level: a loaded level config.
     - split: "train", "val" or "test".
     - out_dir: directory for this split's games (for example data/games/level_1/train).
-    - returns: list of `.z8` paths, one per seed.
+    - returns: list of `.z8` paths, one per seed that is not excluded.
 
     Edge cases to handle
     - Empty or missing out_dir.
@@ -116,6 +118,8 @@ def build_split(level: LevelConfig, split: str, out_dir: Path) -> list[Path]:
     out_dir = Path(out_dir)
     paths: list[Path] = []
     for seed in seeds_for(level, split):  # increasing order; raises on a bad split/config
+        if seed in level.exclude_seeds:  # may be impossible to build (level 2)
+            continue
         game_file = out_dir / f"seed_{seed}.z8"
         if not game_file.is_file():
             game_file = build_game(level, seed, out_dir)

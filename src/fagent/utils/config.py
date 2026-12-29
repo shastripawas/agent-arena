@@ -43,12 +43,15 @@ class LevelConfig:
     quest_length: int  # actions the quest needs (tw-make --quest-length)
     max_episode_steps: int  # turn cap per episode
     splits: dict[str, SeedRange]  # keys: exactly SPLITS
-    # Seeds whose built-in walkthrough fails (found by scripts/make_games.py). They stay part
-    # of their split's range but must never be played, trained on or evaluated.
+    # Seeds with no usable game: tw-make cannot build it, or its walkthrough fails (found by
+    # scripts/make_games.py or scripts/find_seeds.py). They stay part of their split's range but
+    # must never be built, played, trained on or evaluated.
     exclude_seeds: frozenset[int] = frozenset()
     # tw-make --only-last-action: the goal text names only the quest's final action instead of
     # spelling out every step (the full text gives the walkthrough away; DECISIONS.md 2026-12-05).
     only_last_action: bool = False
+    # tw-make --quest-breadth: number of subquests, each worth a point. None: not passed (tw-make's default).
+    quest_breadth: int | None = None
 
 
 def _require_int(d: dict[str, Any], key: str, where: str, minimum: int) -> int:
@@ -93,6 +96,7 @@ def level_from_dict(d: dict[str, Any], where: str = "level config") -> LevelConf
         splits=splits,
         exclude_seeds=frozenset(raw_exclude),
         only_last_action=only_last_action,
+        quest_breadth=_require_int(d, "quest_breadth", where, 1) if "quest_breadth" in d else None,
     )
 
 

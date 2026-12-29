@@ -57,6 +57,7 @@ def main(argv: list[str] | None = None) -> int:
             "world_size": level.world_size,
             "nb_objects": level.nb_objects,
             "quest_length": level.quest_length,
+            "quest_breadth": level.quest_breadth,
             "max_episode_steps": level.max_episode_steps,
         },
         "created": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -65,7 +66,7 @@ def main(argv: list[str] | None = None) -> int:
     any_failed = False
 
     for split in args.splits:
-        seeds = seeds_for(level, split)
+        seeds = [s for s in seeds_for(level, split) if s not in level.exclude_seeds]
         out_dir = args.out / f"level_{args.level}" / split
         already = sum((out_dir / f"seed_{s}.z8").is_file() for s in seeds)
         print(f"[{split}] seeds {seeds[0]}..{seeds[-1]} ({len(seeds)} games, {already} already present) -> {out_dir}")

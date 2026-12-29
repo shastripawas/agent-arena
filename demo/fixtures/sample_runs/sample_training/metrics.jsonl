@@ -1,0 +1,24 @@
+{"sample": true, "batch": 1, "kind": "train", "mean_return": 0.33, "win_rate": 0.33}
+{"sample": true, "batch": 2, "kind": "train", "mean_return": 0.36, "win_rate": 0.36}
+{"sample": true, "batch": 3, "kind": "train", "mean_return": 0.39, "win_rate": 0.39}
+{"sample": true, "batch": 4, "kind": "train", "mean_return": 0.38, "win_rate": 0.38}
+{"sample": true, "batch": 5, "kind": "train", "mean_return": 0.45, "win_rate": 0.45}
+{"sample": true, "batch": 5, "kind": "val", "win_rate": 0.45}
+{"sample": true, "batch": 6, "kind": "train", "mean_return": 0.48, "win_rate": 0.48}
+{"sample": true, "batch": 7, "kind": "train", "mean_return": 0.51, "win_rate": 0.51}
+{"sample": true, "batch": 8, "kind": "train", "mean_return": 0.5, "win_rate": 0.5}
+{"sample": true, "batch": 9, "kind": "train", "mean_return": 0.57, "win_rate": 0.57}
+{"sample": true, "batch": 10, "kind": "train", "mean_return": 0.6, "win_rate": 0.6}
+{"sample": true, "batch": 10, "kind": "val", "win_rate": 0.6}
+{"sample": true, "batch": 11, "kind": "train", "mean_return": 0.63, "win_rate": 0.63}
+{"sample": true, "batch": 12, "kind": "train", "mean_return": 0.62, "win_rate": 0.62}
+{"sample": true, "batch": 13, "kind": "train", "mean_return": 0.69, "win_rate": 0.69}
+{"sample": true, "batch": 14, "kind": "train", "mean_return": 0.72, "win_rate": 0.72}
+{"sample": true, "batch": 15, "kind": "train", "mean_return": 0.75, "win_rate": 0.75}
+{"sample": true, "batch": 15, "kind": "val", "win_rate": 0.75}
+{"sample": true, "batch": 16, "kind": "train", "mean_return": 0.74, "win_rate": 0.74}
+{"sample": true, "batch": 17, "kind": "train", "mean_return": 0.81, "win_rate": 0.81}
+{"sample": true, "batch": 18, "kind": "train", "mean_return": 0.84, "win_rate": 0.84}
+{"sample": true, "batch": 19, "kind": "train", "mean_return": 0.87, "win_rate": 0.87}
+{"sample": true, "batch": 20, "kind": "train", "mean_return": 0.86, "win_rate": 0.86}
+{"sample": true, "batch": 20, "kind": "val", "win_rate": 0.86}

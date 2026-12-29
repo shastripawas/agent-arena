@@ -1,0 +1,16 @@
+{
+  "sample": false,
+  "agents": [
+    {"id": "random", "name": "Random", "detail": "Picks any valid command"},
+    {"id": "untrained", "name": "Untrained", "detail": "Qwen3.5-2B before training"},
+    {"id": "trained", "name": "Trained", "detail": "Qwen3.5-2B with a LoRA adapter trained by GRPO on level 1"}
+  ],
+  "levels": [
+    {"level": 1, "name": "Level 1", "runs": {"random": "random_baseline", "untrained": "llm_baseline_v3", "trained": "grpo_A_test"}}
+  ],
+  "headline": {"level": 1, "before": "untrained", "after": "trained"},
+  "training": ["grpo_A"],
+  "notes": {
+    "random_baseline": "Recorded before the goal text was shortened on 2026-12-05, so its games show the longer goal. Rewards were not recorded."
+  }
+}

@@ -1,0 +1,4 @@
+# Demo server only. The static export needs just pydantic, which fastapi brings in.
+fastapi>=0.115
+uvicorn>=0.30
+# Tests also use httpx and pytest (both already in the fagent environment).

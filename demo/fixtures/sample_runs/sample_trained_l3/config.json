@@ -1,0 +1,18 @@
+{
+  "sample": true,
+  "run_id": "sample_trained_l3",
+  "split": "test",
+  "max_turns": 8,
+  "level": {
+    "level": 3,
+    "splits": {
+      "test": {
+        "start": 3200000,
+        "count": 100
+      }
+    }
+  },
+  "prompt": {
+    "admissible_header": "Valid commands (copy one exactly):"
+  }
+}

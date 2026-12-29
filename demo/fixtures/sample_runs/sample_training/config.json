@@ -1,0 +1,21 @@
+{
+  "sample": true,
+  "run_id": "sample_training",
+  "level": {
+    "level": 1,
+    "splits": {
+      "test": {
+        "start": 1200000,
+        "count": 100
+      }
+    }
+  },
+  "model": {
+    "model_id": "sample-model",
+    "lora_r": 16
+  },
+  "train": {
+    "total_batches": 20,
+    "lr": 1e-05
+  }
+}
