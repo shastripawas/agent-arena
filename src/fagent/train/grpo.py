@@ -22,7 +22,7 @@ from fagent.eval.signal import group_signal
 from fagent.rollout.batched import play_groups
 from fagent.rollout.runner import RolloutConfig
 from fagent.rollout.schema import EpisodeRecord
-from fagent.train.advantages import episode_advantages
+from fagent.train.advantages import episode_advantages, turn_advantages
 from fagent.train.checkpoint import load_checkpoint, save_checkpoint
 from fagent.train.loss import clipped_surrogate, diagnostics
 from fagent.utils.config import TrainConfig
@@ -43,15 +43,20 @@ class TurnItem:
         return len(self.prompt_ids) + len(self.action_ids)
 
 
-def episodes_to_items(groups: list[list[EpisodeRecord]], std_floor: float, encode: Callable) -> tuple[list[TurnItem], list[list[float]]]:
+def episodes_to_items(
+    groups: list[list[EpisodeRecord]], std_floor: float, encode: Callable, mode: str = "episode",
+    gamma: float = 1.0, leave_one_out: bool = False, min_alive: int = 4,
+) -> tuple[list[TurnItem], list[list[float]]]:
     """Advantages per group, then one TurnItem per turn with a non-empty reply.
 
     Contract
     - Episode return = total_reward (ValueError if None). A_i from episode_advantages per group.
-    - Every turn of episode i gets A_i (option A). Turns with no generated tokens are skipped.
+    - mode "episode" (option A): every turn of episode i gets A_i. mode "turn" (option C): each turn gets
+      its own value from turn_advantages, computed from the turn rewards (ValueError if one is None).
+    - Turns with no generated tokens are skipped.
     - Groups whose advantages are all zero contribute no items (their gradient would be zero).
     - prompt_ids = encode(turn.prompt), the exact ids the policy saw.
-    - Returns (items, advantages per group).
+    - Returns (items, advantages per group: one per episode, or in "turn" mode one per turn, flattened).
 
     Tests: test_grpo.py::test_episodes_to_items
     """
@@ -61,12 +66,22 @@ def episodes_to_items(groups: list[list[EpisodeRecord]], std_floor: float, encod
     for g, group in enumerate(groups):
         if any(e.total_reward is None for e in group):
             raise ValueError("episodes need total_reward (RolloutConfig.reward must be set)")
-        adv = episode_advantages([e.total_reward for e in group], std_floor).tolist()
-        all_adv.append(adv)
-        if all(a == 0.0 for a in adv):
+        if mode == "episode":
+            adv = episode_advantages([e.total_reward for e in group], std_floor).tolist()
+            all_adv.append(adv)
+            per_turn = [[a] * len(e.turns) for e, a in zip(group, adv)]
+        elif mode == "turn":
+            if any(t.reward is None for e in group for t in e.turns):
+                raise ValueError("turn mode needs a reward on every turn")
+            rewards = [[t.reward for t in e.turns] for e in group]
+            per_turn = [a.tolist() for a in turn_advantages(rewards, std_floor, gamma, leave_one_out, min_alive)]
+            all_adv.append([a for ep_adv in per_turn for a in ep_adv])
+        else:
+            raise ValueError(f"unknown advantage mode {mode!r}")
+        if all(a == 0.0 for a in all_adv[-1]):
             continue
-        for ep, a in zip(group, adv):
-            for t in ep.turns:
+        for ep, ep_adv in zip(group, per_turn):
+            for t, a in zip(ep.turns, ep_adv):
                 if t.action_token_ids:
                     items.append(TurnItem(list(encode(t.prompt)), list(t.action_token_ids), a, g))
     return items, all_adv
@@ -316,7 +331,9 @@ def train_step(
         torch.cuda.empty_cache()
 
     encode = setup.policy.encode_prompt
-    items, advs = episodes_to_items(groups, cfg.std_floor, lambda m: encode(m).tolist())
+    items, advs = episodes_to_items(
+        groups, cfg.std_floor, lambda m: encode(m).tolist(), cfg.advantage_mode, cfg.gamma, cfg.leave_one_out, cfg.min_alive,
+    )
     t1 = time.perf_counter()
     upd = update(model, optimiser, items, cfg, setup.tokenizer.pad_token_id)
     t_upd = time.perf_counter() - t1

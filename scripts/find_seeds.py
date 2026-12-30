@@ -5,7 +5,8 @@ Usage
 
 For each split it tries seeds upwards from the split's start until it has enough usable games, then
 writes the seed ranges and exclude_seeds into configs/games/level_<N>.yaml. Usable means: tw-make builds
-the game, its walkthrough wins, and max_score equals quest_breadth. The games themselves are kept in
+the game, its walkthrough wins, max_score equals quest_breadth, and no point depends on a door (see
+scores_on_door). The games themselves are kept in
 data/games/, so make_games.py has nothing left to build on this machine. Safe to stop and run again: results
 are saved per seed in runs/seed_search/level_<N>.jsonl.
 
@@ -30,6 +31,22 @@ BLOCK = 100_000  # seeds reserved per split
 MARK = "# --- seeds (generated) ---\n"
 
 
+def scores_on_door(game: Path) -> bool:
+    """True if any subquest is won by an action on a door, such as locking it.
+
+    A door can be used from two rooms, but the point counts in only one of them, and the goal text need not
+    say which: a player can do what the goal says and not win (docs/level_2_redesign.md).
+    """
+    quests = json.loads(game.with_suffix(".json").read_text(encoding="utf-8"))["quests"]
+    return any(
+        arg["type"] == "d"
+        for quest in quests
+        for event in quest["win_events"]
+        for fact in event["condition"]["preconditions"]
+        for arg in fact["arguments"]
+    )
+
+
 def try_seed(level: LevelConfig, seed: int, out_dir: Path) -> tuple[int, str]:
     """(seed, "ok" or why the seed is unusable). Files of unusable games are removed."""
     try:
@@ -50,9 +67,14 @@ def try_seed(level: LevelConfig, seed: int, out_dir: Path) -> tuple[int, str]:
             won = r.done and r.info["won"] and r.score == max_score
         finally:
             env.close()
-        if won and max_score == (level.quest_breadth or max_score):
+        if not won:
+            why = "walkthrough fails"
+        elif max_score != (level.quest_breadth or max_score):
+            why = f"max_score {max_score}"
+        elif scores_on_door(game):
+            why = "scores on a door"
+        else:
             return seed, "ok"
-        why = f"max_score {max_score}" if won else "walkthrough fails"
     for f in out_dir.glob(f"seed_{seed}.*"):
         f.unlink()
     return seed, why

@@ -15,6 +15,11 @@ minibatches: 2            # optimiser steps per rollout batch (A4.1: 1). Each to
 epochs: 1                 # passes over each rollout batch. Keep 1 (DECISIONS.md 2026-12-22)
 clip_eps: 0.2             # PPO clip range
 std_floor: 0.1            # floor on the group std in the advantage
+advantage_mode: episode   # episode: option A (one advantage per episode); turn: option C (one per turn)
+# The next three matter only with advantage_mode: turn. Proposed by the mentor 2026-12-29, not yet approved.
+gamma: 1.0                # discount on later rewards; 1.0 keeps the same objective as option A
+leave_one_out: false      # baseline = mean of the other rollouts only
+min_alive: 4              # fewer rollouts still running at a turn: use the episode advantage there
 lr: 1.0e-5                # AdamW on LoRA weights only; starting value, check in A4.1
 weight_decay: 0.0
 max_grad_norm: 1.0        # gradient-norm clip per optimiser step

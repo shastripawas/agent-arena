@@ -303,6 +303,12 @@ class TrainConfig:
     checkpoint_every: int
     checkpoint_minutes: float
     seed: int
+    # Phase 5. "episode": option A, one advantage per episode. "turn": option C, one per turn.
+    # The other three only matter in "turn" mode (see train.advantages.turn_advantages).
+    advantage_mode: str = "episode"
+    gamma: float = 1.0
+    leave_one_out: bool = False
+    min_alive: int = 4
 
 
 def train_from_dict(d: dict[str, Any], where: str = "train config") -> TrainConfig:
@@ -327,7 +333,17 @@ def train_from_dict(d: dict[str, Any], where: str = "train config") -> TrainConf
         floats[key] = float(v)
     if ints["games_per_step"] % ints["minibatches"]:
         raise ValueError(f"{where}: games_per_step must be divisible by minibatches (whole groups per minibatch)")
-    return TrainConfig(**ints, **floats)
+    mode = d.get("advantage_mode", "episode")
+    if mode not in ("episode", "turn"):
+        raise ValueError(f"{where}: 'advantage_mode' must be 'episode' or 'turn', got {mode!r}")
+    gamma = d.get("gamma", 1.0)
+    if isinstance(gamma, bool) or not isinstance(gamma, (int, float)) or not 0.0 <= gamma <= 1.0:
+        raise ValueError(f"{where}: 'gamma' must be a number in [0, 1]")
+    loo = d.get("leave_one_out", False)
+    if not isinstance(loo, bool):
+        raise TypeError(f"{where}: 'leave_one_out' must be true or false")
+    alive = _require_int(d, "min_alive", where, 1) if "min_alive" in d else 4
+    return TrainConfig(**ints, **floats, advantage_mode=mode, gamma=float(gamma), leave_one_out=loo, min_alive=alive)
 
 
 def load_train(root: Path | None = None) -> TrainConfig:
